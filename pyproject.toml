@@ -1,0 +1,65 @@
+[build-system]
+requires = [
+    "setuptools>=61.0",
+    "setuptools_scm[toml]>=3.4.3",
+    "wheel",
+]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lisa-noise"
+version = "0.0.1"
+authors = [
+	{ name = "Charlie Hoy", email = "charlie.hoy@ligo.org" },
+]
+description = "Python package to estimate the noise properties of the Laser Interferometer Space Antenna observatory"
+readme = "README.md"
+license = { text = "EPL" }
+classifiers = [
+	"License :: OSI Approved :: EPL License",
+	"Natural Language :: English",
+	"Programming Language :: Python",
+	"Programming Language :: Python :: 3",
+        "Programming Language :: Python :: 3.11"
+        "Programming Language :: Python :: 3.12"
+]
+requires-python = ">=3.11"
+dependencies = [
+	"h5py",
+	"numpy >=1.15.4",
+	"scipy >=1.8.0",
+]
+extras = [
+        "bilby",
+        "pycbc"
+]
+
+[project.optional-dependencies]
+lint = [
+	"flake8 >=3.7.0",
+	"flake8-bandit",
+]
+
+[project.scripts]
+lisa-noise-pipe = "lisa_noise.cli/lisa_noise_pipe:main"
+
+[project.urls]
+"Homepage" = "https://github.com/uk-lisa-gs/lisa-noise"
+"Issue Tracker" = "https://github.com/uk-lisa-gs/lisa-noise/issues"
+"Source Code" = "https://github.com/uk-lisa-gs/lisa-noise.git"
+
+[tool.setuptools]
+packages = [
+	"lisa_noise",
+]
+license-files = [
+	"LICENSE.md",
+]
+
+[tool.coverage.run]
+source = [
+	"lisa_noise",
+        "lisa_noise.likelihood",
+        "lisa_noise.modelled",
+        "lisa_noise.unmodelled"
+]
