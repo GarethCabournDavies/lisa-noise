@@ -1,7 +1,7 @@
 # Licensed under an apache style license -- see LICENSE.md
 
 
-def _lorenztian_shape(x, f0, gamma):
+def _lorentzian_shape(x, f0, Q):
     """Helper function to return the shape of the inverse lorentzian
 
     Parameters
@@ -10,13 +10,14 @@ def _lorenztian_shape(x, f0, gamma):
         The input frequency or independent variable(s).
     f0 : float
         The central resonant frequency
-    gamma: float
-        Half width at half maximum
+    Q: float
+        Quality factor
     """
+    gamma = _gamma(f0, Q)
     return 1 + ((x - f0) / gamma) ** 2
 
 
-def _lorentzian_derivative(x, f0, gamma, depth):
+def _lorentzian_derivative(x, f0, Q, depth):
     """Helper function to return the derivative of the inverse lorentzian
 
     Parameters
@@ -25,14 +26,31 @@ def _lorentzian_derivative(x, f0, gamma, depth):
         The input frequency or independent variable(s).
     f0 : float
         The central resonant frequency
-    gamma: float
-        Half width at half maximum
+    Q: float
+        Quality factor
     depth: float
         Depth of the inverse lorentzian
     """
+    gamma = _gamma(f0, Q)
     u = (x - f0) / gamma
     denominator = (1 + u**2)
     return (2 * depth * u) / (gamma * denominator**2)
+
+
+def _gamma(f0, Q):
+    """Return the half width at half maximum from the resonant frequency and
+    quality factor
+
+    Parameters
+    ----------
+    f0 : float
+        The central resonant frequency
+    Q : float
+        The quality factor.
+    """
+    if Q == 0:
+        raise ValueError("Quality factor Q must be non-zero.")
+    return f0 / (2 * Q)
 
 
 def inverse_lorentzian(x, f0, Q, min_val, baseline):
@@ -55,10 +73,7 @@ def inverse_lorentzian(x, f0, Q, min_val, baseline):
     baseline : float
         The background level (maximum) far away from the resonance.
     """
-    if Q == 0:
-        raise ValueError("Quality factor Q must be non-zero.")
-
-    gamma = f0 / (2 * Q)
     depth = baseline - min_val
-    denominator = _lorenztian_shape(x, f0, gamma)
+    gamma = _gamma(f0, Q)
+    denominator = _lorentzian_shape(x, f0, gamma)
     return baseline - (depth / denominator)
