@@ -1,7 +1,6 @@
 [build-system]
 requires = [
     "setuptools>=61.0",
-    "setuptools_scm[toml]>=3.4.3",
     "wheel",
 ]
 build-backend = "setuptools.build_meta"
@@ -11,35 +10,39 @@ name = "lisa-noise"
 version = "0.0.1"
 authors = [
 	{ name = "Charlie Hoy", email = "charlie.hoy@ligo.org" },
+	{ name = "Ollie Burke", email = "ollie.burke@glasgow.ac.uk" },
+	{ name = "Joe Bailey", email = "joe.bailey@glasgow.ac.uk" },
 ]
 description = "Python package to estimate the noise properties of the Laser Interferometer Space Antenna observatory"
 readme = "README.md"
 license = { text = "apache" }
 classifiers = [
-	"License :: OSI Approved :: Apache 2.0 License",
+	"License :: OSI Approved :: Apache Software License",
 	"Natural Language :: English",
 	"Programming Language :: Python",
 	"Programming Language :: Python :: 3",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12"
 ]
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
 	"eryn",
 	"h5py",
+	"mojito",
+	"mojito-processor",
 	"matplotlib",
 	"numpy >=1.15.4",
 	"scipy >=1.8.0",
 ]
+
+[project.optional-dependencies]
 modelled = [
-	"lisaanalysistools"
+	"lisamodels"
 ]
 extras = [
         "bilby",
         "pycbc"
 ]
-
-[project.optional-dependencies]
 lint = [
 	"flake8 >=3.7.0",
 	"flake8-bandit",
@@ -66,5 +69,17 @@ source = [
 	"lisa_noise",
         "lisa_noise.likelihood",
         "lisa_noise.modelled",
-        "lisa_noise.unmodelled"
+        "lisa_noise.unmodelled",
+        "lisa_noise.io",
+        "lisa_noise.sampler",
+		"lisa_noise.cli"
 ]
+
+[[tool.uv.index]]
+name = "test-pypi"
+url = "https://test.pypi.org/simple"
+explicit = true
+
+[tool.uv.sources]
+mojito-processor = { index = "test-pypi" }
+lisamodels = { path = "../lisa-models", editable = false }
