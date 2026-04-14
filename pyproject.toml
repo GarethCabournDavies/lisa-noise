@@ -45,8 +45,10 @@ extras = [
         "pycbc"
 ]
 lint = [
-	"flake8 >=3.7.0",
-	"flake8-bandit",
+	"ruff",
+]
+dev = [
+	"pre-commit",
 ]
 
 [project.scripts]
@@ -83,4 +85,3 @@ explicit = true
 
 [tool.uv.sources]
 mojito-processor = { index = "test-pypi" }
-lisamodels = { path = "../lisa-models", editable = false }
