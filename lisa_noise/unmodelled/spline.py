@@ -4,8 +4,8 @@ import numpy as np
 from scipy.interpolate import interp1d
 
 
-def evaluate_spline(frequency_array, data, knots, bounds=None, kind="cubic"):
-    """Evaluares a spline that fits the provided data. By default a cubic spline
+def spline(frequency_array, data, knots, bounds=None, kind="cubic"):
+    """Evaluate a spline that fits the provided data. By default a cubic spline
     is used.
     
     Parameters
