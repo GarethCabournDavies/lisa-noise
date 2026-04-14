@@ -37,7 +37,7 @@ def knots(
     if ghost_maximum is None:
         ghost_maximum = maximum * 10
 
-    _func = np.geomspace if log_knots is not None else np.linspace
+    _func = np.geomspace if log_knots else np.linspace
     if ghost_knots is not None:
         ghost_n = int(ghost_knots / 2)
         _prior = _func(ghost_minimum, minimum, ghost_n, endpoint=False)
