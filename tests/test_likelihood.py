@@ -277,7 +277,7 @@ class TestArrayAgnostic:
 
         logl = log_likelihood(frequencies, data, params, model, N, delta_t)
 
-        assert isinstance(logl, (float, np.floating)), "Should return scalar"
+        assert np.ndim(logl) == 0, "Should return scalar"
         assert np.isfinite(logl), "Should be finite"
 
     @pytest.mark.skipif(
@@ -300,14 +300,14 @@ class TestArrayAgnostic:
 
         params = {'psd': 2.0}
 
-        logl = log_likelihood(frequencies, data, params, model, N, delta_t)
+        logl = log_likelihood(frequencies, data, params, model, N, delta_t, xp=jnp)
 
         # JAX should work and return a JAX array or scalar
         assert jnp.isfinite(logl), "Should be finite with JAX"
 
         # Test that it's JIT-able
         jitted_logl = jax.jit(
-            lambda f, d, p: log_likelihood(f, d, p, model, N, delta_t)
+            lambda f, d, p: log_likelihood(f, d, p, model, N, delta_t, xp=jnp)
         )
         logl_jitted = jitted_logl(frequencies, data, params)
 
