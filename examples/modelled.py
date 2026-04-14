@@ -4,7 +4,8 @@ import matplotlib.pyplot as plt
 from lisa_noise.io.read import read_mojito_data, process_mojito_data
 from lisa_noise.modelled.gen_covariance import TDI2NoiseModel, psds_from_cfg
 from lisa_noise.modelled.mask import build_likelihood_mask
-
+from lisa_noise.modelled.spline_knots import build_spline_knots
+from lisa_noise.sampler.priors import build_priors
 # Read and process the data stream
 data_file = "../mojito_data/noise_data/NOISE_731d_0.25s_L1_source0_0_20251206T220508924302Z.h5"
 data = read_mojito_data(data_file, load_days=7.0)
@@ -32,5 +33,10 @@ C_XYZ = model.gen_covariance(S_tma, S_oms)
 science_mask, likelihood_mask = build_likelihood_mask(freq, C_XYZ)
 
 # Initialise location of the splines
+spline_knots = build_spline_knots(freq)
+
+# Build priors for the spline knots
+priors, x0, ndim = build_priors(spline_knots)
+
 
 breakpoint()
