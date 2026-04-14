@@ -22,6 +22,11 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
+    - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
     - name: ${{ matrix.python-version }} tests
       uses: actions/setup-python@v5
       with:
