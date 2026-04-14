@@ -14,9 +14,9 @@ authors = [
 ]
 description = "Python package to estimate the noise properties of the Laser Interferometer Space Antenna observatory"
 readme = "README.md"
-license = { text = "EPL" }
+license = { text = "apache" }
 classifiers = [
-	"License :: OSI Approved :: EPL License",
+	"License :: OSI Approved :: Apache 2.0 License",
 	"Natural Language :: English",
 	"Programming Language :: Python",
 	"Programming Language :: Python :: 3",
