@@ -11,6 +11,7 @@ This module provides two functions for ingesting raw LISA data products:
 """
 from mojito import MojitoL1File
 from MojitoProcessor import process_pipeline
+import h5py
 
 def read_mojito_data(mojito_data_file, load_days=None):
     """
