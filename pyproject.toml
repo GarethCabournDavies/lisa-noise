@@ -42,6 +42,13 @@ extras = [
         "bilby",
         "pycbc"
 ]
+test = [
+	"pytest",
+	"pytest-cov"
+]
+docs = [
+        "genbadge[coverage]"
+]
 lint = [
 	"ruff",
 ]
@@ -73,7 +80,7 @@ source = [
         "lisa_noise.unmodelled",
         "lisa_noise.io",
         "lisa_noise.sampler",
-		"lisa_noise.cli"
+	"lisa_noise.cli"
 ]
 
 [[tool.uv.index]]
