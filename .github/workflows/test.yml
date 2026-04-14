@@ -80,15 +80,15 @@ jobs:
     - name: Build docs
       run: |
         cd docs
-        make clean
-        make html
+        uv run make clean
+        uv run make html
         cd -
 
     - name: Generate coverage badge
       run: |
         mv coverage.xml docs/_build/html/
         cd docs/_build/html/
-        genbadge coverage --input-file coverage.xml
+        uv run genbadge coverage --input-file coverage.xml
         cd ../../../
         
     # Upload the build docs as an artifact until we expose the pages
