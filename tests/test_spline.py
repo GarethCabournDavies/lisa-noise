@@ -4,7 +4,6 @@ from lisa_noise.unmodelled.spline import knots, spline, spline_plus_inverse_lore
 
 def test_knots_linear():
     res = knots(1.0, 10.0, 10, log_knots=False, ghost_knots=None)
-    print(res)
     assert len(res) == 10
     assert np.allclose(res, np.linspace(1.0, 10.0, 10))
 
