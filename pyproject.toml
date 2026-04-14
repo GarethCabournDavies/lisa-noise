@@ -47,6 +47,8 @@ lint = [
 ]
 dev = [
 	"pre-commit",
+	"pytest",
+	"jax",
 ]
 
 [project.scripts]
@@ -64,6 +66,9 @@ packages = [
 license-files = [
 	"LICENSE.md",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 [tool.coverage.run]
 source = [
