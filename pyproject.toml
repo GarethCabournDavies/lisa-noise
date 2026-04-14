@@ -25,9 +25,14 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 dependencies = [
+	"eryn",
 	"h5py",
+	"matplotlib",
 	"numpy >=1.15.4",
 	"scipy >=1.8.0",
+]
+modelled = [
+	"lisaanalysistools"
 ]
 extras = [
         "bilby",
