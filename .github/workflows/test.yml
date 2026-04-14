@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.12", "3.13"]
 
     steps:
     - uses: actions/checkout@v4
@@ -45,7 +45,7 @@ jobs:
         python -m coverage xml -o coverage.xml
 
     - name: Upload test results
-      if: matrix.python-version == '3.11'
+      if: matrix.python-version == '3.12'
       uses: actions/upload-artifact@v4
       with:
         name: coverage
@@ -61,7 +61,7 @@ jobs:
     - name: Setup
       uses: actions/setup-python@v5
       with:
-        python-version: 3.11
+        python-version: 3.12
 
     - name: Download a single artifact
       uses: actions/download-artifact@v5
