@@ -117,7 +117,7 @@ def spline_plus_inverse_lorentzian(
     log: bool, optional
         If True, return the log of the spline plus lorentzian
     """
-    from lorentzian import _lorentzian_shape, inverse_lorentzian
+    from .lorentzian import _lorentzian_shape, inverse_lorentzian
 
     data = np.asarray(data)
     if n_lorentz == 0:
