@@ -38,7 +38,7 @@ dependencies = [
 
 [project.optional-dependencies]
 modelled = [
-	"lisamodels"
+	"segwo"
 ]
 extras = [
         "bilby",
