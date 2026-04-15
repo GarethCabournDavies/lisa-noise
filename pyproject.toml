@@ -1,9 +1,6 @@
 [build-system]
-requires = [
-    "setuptools>=61.0",
-    "wheel",
-]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [project]
 name = "lisa-noise"
@@ -48,9 +45,9 @@ test = [
 ]
 docs = [
         "genbadge[coverage]",
-        "sphinx<9.0.0", # due to incompatibility with sphinx-tabs
-        "sphinx-immaterial",
-        "sphinx-tabs"
+        "sphinx",
+        "furo",
+        "myst-parser",
 ]
 lint = [
 	"ruff",
@@ -67,13 +64,6 @@ lisa-noise-pipe = "lisa_noise.cli.lisa_noise_pipe:main"
 "Issue Tracker" = "https://github.com/uk-lisa-gs/lisa-noise/issues"
 "Source Code" = "https://github.com/uk-lisa-gs/lisa-noise.git"
 
-[tool.setuptools]
-packages = [
-	"lisa_noise",
-]
-license-files = [
-	"LICENSE.md",
-]
 
 [tool.coverage.run]
 source = [
