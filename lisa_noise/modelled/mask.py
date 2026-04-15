@@ -1,9 +1,8 @@
-"""
-Science-band and PSD-null masking for TDI covariance matrices.
+"""PSD-null masking for TDI covariance matrices.
 
-Provides a single entry-point :func:`build_likelihood_mask` that returns a
-boolean mask over the science-band frequencies indicating which bins are safe
-to use in the Whittle likelihood (i.e. not contaminated by PSD/CSD nulls).
+Provides :func:`build_likelihood_mask`, which returns a boolean mask over the
+input frequency array indicating which bins are safe to use in the Whittle
+likelihood (i.e. not contaminated by PSD/CSD nulls).
 """
 
 import numpy as np
@@ -90,28 +89,25 @@ def _mask_around(n_freq, centres, n_buffer):
 def build_likelihood_mask(
     freq,
     cov,
-    science_band=(1e-4, 1e-1),
     n_buffer=20,
     min_null_depth=1e2,
     min_null_depth_cross=10.0,
     cluster_tolerance=10,
     search_window=20,
 ):
-    """Build a boolean mask over science-band frequencies for the likelihood.
+    """Build a boolean mask that excludes PSD/CSD nulls.
 
-    The mask excludes frequency bins near PSD/CSD nulls in the model
+    The mask marks frequency bins near transfer-function nulls in the model
     covariance matrix, which would otherwise cause numerical problems in the
     Whittle likelihood (singular or near-singular covariance).
 
     Parameters
     ----------
     freq : (N_freq,) array
-        Full frequency array in Hz (before any masking).
+        Frequency array in Hz (typically already cropped to the science band).
     cov : (N_freq, 3, 3) complex array
         Model TDI covariance matrix (e.g. from
-        :meth:`TDI2NoiseModel.covariance`).
-    science_band : tuple of float, optional
-        ``(f_min, f_max)`` in Hz.  Default ``(1e-4, 1e-1)``.
+        :meth:`TDI2NoiseModel.gen_covariance`).
     n_buffer : int, optional
         Number of frequency bins to mask on each side of a detected null.
     min_null_depth : float, optional
@@ -125,16 +121,11 @@ def build_likelihood_mask(
 
     Returns
     -------
-    science_freq : (N_science,) array
-        Frequencies within the science band.
-    likelihood_mask : (N_science,) bool array
+    likelihood_mask : (N_freq,) bool array
         ``True`` for bins that are safe to use in the likelihood,
         ``False`` for bins contaminated by a PSD/CSD null.
     """
-    f_min, f_max = science_band
-    science_band_mask = (freq >= f_min) & (freq <= f_max)
-    science_indices = np.where(science_band_mask)[0]
-    n_full = len(freq)
+    n_freq = len(freq)
 
     # Channels to check: auto-PSDs (diagonal) and cross-PSDs (off-diagonal)
     channels = {
@@ -146,31 +137,39 @@ def build_likelihood_mask(
         "ZX": (np.abs(cov[:, 2, 0]),  min_null_depth_cross),
     }
 
-    # Per-channel null masks (full-length, True = keep)
+    # Per-channel null masks (True = keep)
     channel_masks = {}
-    for name, (psd_full, depth_thresh) in channels.items():
-        psd_science = psd_full[science_band_mask]
-        local_nulls = _detect_nulls(psd_science, depth_thresh)
+    for name, (psd, depth_thresh) in channels.items():
+        null_indices = _detect_nulls(psd, depth_thresh)
 
-        if len(local_nulls) == 0:
-            channel_masks[name] = np.ones(n_full, dtype=bool)
+        if len(null_indices) == 0:
+            channel_masks[name] = np.ones(n_freq, dtype=bool)
             continue
 
-        # Map local indices back to full-length indices
-        global_nulls = science_indices[local_nulls]
-
-        # Find true centres and build buffer mask (in full-length space)
-        centres = _find_true_centres(global_nulls, psd_full,
+        centres = _find_true_centres(null_indices, psd,
                                      cluster_tolerance, search_window)
-        channel_masks[name] = _mask_around(n_full, centres, n_buffer)
+        channel_masks[name] = _mask_around(n_freq, centres, n_buffer)
 
     # AND-combine all channel masks
-    null_mask = np.ones(n_full, dtype=bool)
+    likelihood_mask = np.ones(n_freq, dtype=bool)
     for m in channel_masks.values():
-        null_mask &= m
+        likelihood_mask &= m
 
-    # Restrict to science band → likelihood mask
-    likelihood_mask = null_mask[science_band_mask]
-    science_freq = freq[science_band_mask]
+    return likelihood_mask
 
-    return science_freq, likelihood_mask
+def apply_mask(data, mask):
+    """Apply a boolean mask to a dictionary of data arrays.
+
+    Parameters
+    ----------
+    data : dict of (N_freq,) arrays
+        Data arrays to be masked (e.g. FFTs of TDI channels).
+    mask : (N_freq,) bool array
+        Mask to apply, where ``True`` means "keep this bin".
+
+    Returns
+    -------
+    masked_data : dict of (M_freq,) arrays
+        Masked data arrays, where ``M_freq`` is the number of ``True`` bins.
+    """
+    return {ch: arr[mask] for ch, arr in data.items()}
