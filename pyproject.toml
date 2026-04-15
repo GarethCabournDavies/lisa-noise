@@ -1,9 +1,6 @@
 [build-system]
-requires = [
-    "setuptools>=61.0",
-    "wheel",
-]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [project]
 name = "lisa-noise"
@@ -21,8 +18,8 @@ classifiers = [
 	"Natural Language :: English",
 	"Programming Language :: Python",
 	"Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.11",
-        "Programming Language :: Python :: 3.12"
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13"
 ]
 requires-python = ">=3.12"
 dependencies = [
@@ -42,6 +39,16 @@ extras = [
         "bilby",
         "pycbc"
 ]
+test = [
+	"pytest",
+	"pytest-cov"
+]
+docs = [
+        "genbadge[coverage]",
+        "sphinx",
+        "furo",
+        "myst-parser",
+]
 lint = [
 	"ruff",
 ]
@@ -59,13 +66,6 @@ lisa-noise-pipe = "lisa_noise.cli.lisa_noise_pipe:main"
 "Issue Tracker" = "https://github.com/uk-lisa-gs/lisa-noise/issues"
 "Source Code" = "https://github.com/uk-lisa-gs/lisa-noise.git"
 
-[tool.setuptools]
-packages = [
-	"lisa_noise",
-]
-license-files = [
-	"LICENSE.md",
-]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -78,7 +78,7 @@ source = [
         "lisa_noise.unmodelled",
         "lisa_noise.io",
         "lisa_noise.sampler",
-		"lisa_noise.cli"
+	"lisa_noise.cli"
 ]
 
 [[tool.uv.index]]
