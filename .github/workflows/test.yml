@@ -26,25 +26,18 @@ jobs:
       uses: astral-sh/setup-uv@v5
       with:
         enable-cache: true
-
-    - name: ${{ matrix.python-version }} tests
-      uses: actions/setup-python@v5
-      with:
         python-version: ${{ matrix.python-version }}
 
     - name: Install package
-      run: |
-        uv sync --extra test
+      run: uv sync --extra test
 
     - name: Run tests
       run: uv run python -m pytest --pyargs tests --cov=lisa_noise --cov-report xml --cov-report term:skip-covered --junitxml=pytest.xml
 
     - name: Coverage report
-      run: |
-        uv run python -m coverage report --show-missing
-        uv run python -m coverage xml -o coverage.xml
+      run: uv run python -m coverage report --show-missing
 
-    - name: Upload test results
+    - name: Upload coverage
       if: matrix.python-version == '3.12'
       uses: actions/upload-artifact@v4
       with:
@@ -62,36 +55,24 @@ jobs:
       uses: astral-sh/setup-uv@v5
       with:
         enable-cache: true
+        python-version: "3.12"
 
-    - name: Setup
-      uses: actions/setup-python@v5
-      with:
-        python-version: 3.12
-
-    - name: Download a single artifact
-      uses: actions/download-artifact@v5
+    - name: Download coverage artifact
+      uses: actions/download-artifact@v4
       with:
         name: coverage
 
     - name: Install package
-      run: |
-        uv sync --extra docs
+      run: uv sync --extra docs
 
     - name: Build docs
-      run: |
-        cd docs
-        uv run make clean
-        uv run make html
-        cd -
+      run: uv run make -C docs html
 
     - name: Generate coverage badge
       run: |
         mv coverage.xml docs/_build/html/
-        cd docs/_build/html/
-        uv run genbadge coverage --input-file coverage.xml
-        cd ../../../
-        
-    # Upload the build docs as an artifact until we expose the pages
+        uv run genbadge coverage --input-file docs/_build/html/coverage.xml -o docs/_build/html/coverage-badge.svg
+
     - name: Upload artifact
       uses: actions/upload-pages-artifact@v3
       with:
