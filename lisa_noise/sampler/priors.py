@@ -91,6 +91,5 @@ def build_priors(
 
     ndim = param_idx
     priors = ProbDistContainer(priors_dict)
-    x0 = np.array(x0_parts)
 
-    return priors, x0, ndim
+    return priors, ndim
