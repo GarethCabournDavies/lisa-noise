@@ -171,3 +171,54 @@ def evaluate_spline(knot_freq, log10_values):
     """
     spline = CubicSpline(np.log10(knot_freq), log10_values, bc_type="natural")
     return lambda freq: 10.0 ** spline(np.log10(freq))
+
+
+def params_to_psds(params, knots, freq):
+    """Reconstruct S_tma(f) and S_oms(f) from an MCMC parameter vector.
+
+    The parameter vector contains log₁₀ PSD values at the *fitted* (non-ghost)
+    knots only (TMA first, then OMS).  This function reassembles the full knot
+    arrays (inserting fixed ghost values), builds cubic splines in log₁₀-log₁₀
+    space, and evaluates them at the requested frequencies.
+
+    Parameters
+    ----------
+    params : (ndim,) array
+        MCMC parameter vector: ``[log10_S_tma_fitted..., log10_S_oms_fitted...]``.
+    knots : dict
+        Output of :func:`build_spline_knots` with ``'tma'`` and ``'oms'``
+        sub-dicts.
+    freq : (N_freq,) array
+        Frequencies in Hz at which to evaluate the splines.
+
+    Returns
+    -------
+    S_tma : (N_freq,) array
+        Test-mass acceleration PSD in physical units (m²/s⁴/Hz).
+    S_oms : (N_freq,) array
+        OMS displacement PSD in physical units (m²/Hz).
+    """
+    tma = knots["tma"]
+    oms = knots["oms"]
+
+    n_fitted_tma = int(np.sum(~tma["ghost_mask"]))
+    n_fitted_oms = int(np.sum(~oms["ghost_mask"]))
+
+    # Split the parameter vector
+    log_tma_fitted = params[:n_fitted_tma]
+    log_oms_fitted = params[n_fitted_tma : n_fitted_tma + n_fitted_oms]
+
+    # Reassemble full knot arrays (fitted + ghost)
+    log_tma_full = np.empty(len(tma["freq"]))
+    log_tma_full[tma["ghost_mask"]] = tma["log10_value"][tma["ghost_mask"]]
+    log_tma_full[~tma["ghost_mask"]] = log_tma_fitted
+
+    log_oms_full = np.empty(len(oms["freq"]))
+    log_oms_full[oms["ghost_mask"]] = oms["log10_value"][oms["ghost_mask"]]
+    log_oms_full[~oms["ghost_mask"]] = log_oms_fitted
+
+    # Evaluate splines
+    S_tma = evaluate_spline(tma["freq"], log_tma_full)(freq)
+    S_oms = evaluate_spline(oms["freq"], log_oms_full)(freq)
+
+    return S_tma, S_oms
