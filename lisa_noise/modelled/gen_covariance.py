@@ -181,3 +181,74 @@ class TDI2NoiseModel:
         S_eta = _eta_psd(self.freq, S_tma, S_oms)
         C_eta = construct_covariance_from_psds([S_eta] * 6)
         return project_covariance(C_eta, self._M)
+
+# ── optimised 3×3 Hermitian linear algebra ───────────────────────────────────
+
+def _inv_3x3_hermitian(C):
+    """Vectorised inverse of an array of 3×3 Hermitian matrices.
+
+    Uses ``C⁻¹ = adj(C) / det(C)`` with the analytical adjugate for
+    a Hermitian matrix ``[[a, b, c], [b*, d, e], [c*, e*, f]]``.
+
+    Parameters
+    ----------
+    C : (N, 3, 3) complex array
+
+    Returns
+    -------
+    C_inv : (N, 3, 3) complex array
+    """
+    a = C[:, 0, 0]; b = C[:, 0, 1]; c = C[:, 0, 2]
+    d = C[:, 1, 1]; e = C[:, 1, 2]
+    f = C[:, 2, 2]
+
+    # Adjugate elements
+    adj00 = d * f - e * np.conj(e)
+    adj01 = -(b * f - c * np.conj(e))
+    adj02 = b * e - c * d
+    adj11 = a * f - c * np.conj(c)
+    adj12 = -(a * e - c * np.conj(b))
+    adj22 = a * d - b * np.conj(b)
+
+    det = np.real(
+        a * (d * f - e * np.conj(e))
+        - b * (np.conj(b) * f - e * np.conj(c))
+        + c * (np.conj(b) * np.conj(e) - d * np.conj(c))
+    )
+
+    inv_det = 1.0 / det
+    inv = np.empty_like(C)
+    inv[:, 0, 0] = adj00 * inv_det
+    inv[:, 0, 1] = adj01 * inv_det
+    inv[:, 0, 2] = adj02 * inv_det
+    inv[:, 1, 0] = np.conj(adj01) * inv_det
+    inv[:, 1, 1] = adj11 * inv_det
+    inv[:, 1, 2] = adj12 * inv_det
+    inv[:, 2, 0] = np.conj(adj02) * inv_det
+    inv[:, 2, 1] = np.conj(adj12) * inv_det
+    inv[:, 2, 2] = adj22 * inv_det
+
+    return inv
+
+
+def _logdet_3x3_hermitian(C):
+    """Vectorised log-determinant of an array of 3×3 Hermitian matrices.
+
+    Parameters
+    ----------
+    C : (N, 3, 3) complex array
+
+    Returns
+    -------
+    logdet : (N,) float array
+    """
+    a = C[:, 0, 0]; b = C[:, 0, 1]; c = C[:, 0, 2]
+    d = C[:, 1, 1]; e = C[:, 1, 2]
+    f = C[:, 2, 2]
+
+    det = np.real(
+        a * (d * f - e * np.conj(e))
+        - b * (np.conj(b) * f - e * np.conj(c))
+        + c * (np.conj(b) * np.conj(e) - d * np.conj(c))
+    )
+    return np.log(np.maximum(det, 1e-300))
