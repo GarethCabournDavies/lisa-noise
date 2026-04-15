@@ -2,7 +2,6 @@
 
 import numpy as np
 
-
 def log_likelihood(
     frequency_array,
     data,
