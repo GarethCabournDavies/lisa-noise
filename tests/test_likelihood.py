@@ -1,247 +1,264 @@
-
-import pytest
 import numpy as np
+import pytest
+
+
+def _diagonal_cov(psd, N_f):
+    """Build a diagonal (N_f, 3, 3) covariance with uniform PSD on all channels."""
+    cov = np.zeros((N_f, 3, 3), dtype=complex)
+    for i in range(3):
+        cov[:, i, i] = psd
+    return cov
+
+
+def _make_data(N_f, seed=42):
+    rng = np.random.default_rng(seed)
+    return rng.standard_normal((N_f, 3)) + 1j * rng.standard_normal((N_f, 3))
+
+
+class TestInverseAndLogdet3x3:
+    """Verify the analytic 3x3 helper against numpy reference."""
+
+    def test_diagonal(self):
+        from lisa_noise.likelihood.likelihood import _inverse_and_logdet_3x3
+
+        N_f = 50
+        diag_vals = np.array([2.0, 3.0, 4.0])
+        cov = np.zeros((N_f, 3, 3), dtype=complex)
+        for i, v in enumerate(diag_vals):
+            cov[:, i, i] = v
+
+        inv, log_det = _inverse_and_logdet_3x3(cov)
+
+        np.testing.assert_allclose(log_det, np.log(np.prod(diag_vals)), rtol=1e-10)
+        np.testing.assert_allclose(np.real(inv[:, 0, 0]), 1 / diag_vals[0], rtol=1e-10)
+        np.testing.assert_allclose(np.real(inv[:, 1, 1]), 1 / diag_vals[1], rtol=1e-10)
+        np.testing.assert_allclose(np.real(inv[:, 2, 2]), 1 / diag_vals[2], rtol=1e-10)
+
+    def test_hermitian_agrees_with_numpy(self):
+        from lisa_noise.likelihood.likelihood import _inverse_and_logdet_3x3
+
+        rng = np.random.default_rng(0)
+        N_f = 30
+        A = rng.standard_normal((N_f, 3, 3)) + 1j * rng.standard_normal((N_f, 3, 3))
+        # Make Hermitian positive-definite
+        cov = A @ A.conj().swapaxes(-1, -2) + 3 * np.eye(3)
+
+        inv, log_det = _inverse_and_logdet_3x3(cov)
+
+        ref_inv = np.linalg.inv(cov)
+        _, ref_log_det = np.linalg.slogdet(cov)
+
+        np.testing.assert_allclose(np.real(log_det), np.real(ref_log_det), rtol=1e-8)
+        np.testing.assert_allclose(inv, ref_inv, rtol=1e-8)
+
+
+class TestLogLikelihoodFromCov:
+    """Tests for the core _log_likelihood_from_cov function."""
+
+    @pytest.fixture
+    def setup(self):
+        N, delta_t = 100, 1.0
+        N_f = N // 2 + 1
+        psd_true = 2.0
+        return {
+            'N': N,
+            'delta_t': delta_t,
+            'N_f': N_f,
+            'data': _make_data(N_f),
+            'cov': _diagonal_cov(psd_true, N_f),
+            'psd_true': psd_true,
+        }
+
+    def test_returns_finite_real_scalar(self, setup):
+        from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
+
+        logl = _log_likelihood_from_cov(
+            setup['data'], setup['cov'], setup['N'], setup['delta_t']
+        )
+        assert np.isfinite(logl)
+        assert np.isreal(logl)
+        assert np.ndim(logl) == 0
+
+    def test_correct_psd_preferred(self, setup):
+        from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
+
+        cov_wrong = _diagonal_cov(setup['psd_true'] * 10, setup['N_f'])
+
+        logl_correct = _log_likelihood_from_cov(
+            setup['data'], setup['cov'], setup['N'], setup['delta_t']
+        )
+        logl_wrong = _log_likelihood_from_cov(
+            setup['data'], cov_wrong, setup['N'], setup['delta_t']
+        )
+        assert logl_correct > logl_wrong
+
+    def test_masking_changes_result(self, setup):
+        from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
+
+        mask = np.ones(setup['N_f'], dtype=bool)
+        mask[: setup['N_f'] // 10] = False
+        mask[-setup['N_f'] // 10 :] = False
+
+        logl_full = _log_likelihood_from_cov(
+            setup['data'], setup['cov'], setup['N'], setup['delta_t']
+        )
+        logl_masked = _log_likelihood_from_cov(
+            setup['data'], setup['cov'], setup['N'], setup['delta_t'], mask=mask
+        )
+        assert logl_masked != logl_full
+        assert np.isfinite(logl_masked)
+
+    def test_singular_cov_returns_fallback(self, setup):
+        from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
+
+        cov_zero = np.zeros((setup['N_f'], 3, 3), dtype=complex)
+        logl = _log_likelihood_from_cov(
+            setup['data'], cov_zero, setup['N'], setup['delta_t']
+        )
+        assert np.isfinite(logl)
+        assert logl < -1e100
+
+    def test_deterministic(self, setup):
+        from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
+
+        logl1 = _log_likelihood_from_cov(
+            setup['data'], setup['cov'], setup['N'], setup['delta_t']
+        )
+        logl2 = _log_likelihood_from_cov(
+            setup['data'], setup['cov'], setup['N'], setup['delta_t']
+        )
+        assert logl1 == logl2
+
+    def test_off_diagonal_changes_result(self, setup):
+        """Adding cross-channel correlations should change the likelihood."""
+        from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
+
+        cov_cross = setup['cov'].copy()
+        cov_cross[:, 0, 1] = 0.5 * setup['psd_true']
+        cov_cross[:, 1, 0] = 0.5 * setup['psd_true']
+
+        logl_diag = _log_likelihood_from_cov(
+            setup['data'], setup['cov'], setup['N'], setup['delta_t']
+        )
+        logl_cross = _log_likelihood_from_cov(
+            setup['data'], cov_cross, setup['N'], setup['delta_t']
+        )
+        assert logl_diag != logl_cross
 
 
 class TestLogLikelihood:
-    """Test suite for log-likelihood function."""
+    """Tests for the outer log_likelihood wrapper."""
 
     @pytest.fixture
-    def simple_setup(self):
-        """Create a simple test setup with known properties."""
-        N = 100
-        delta_t = 1.0
+    def setup(self):
+        N, delta_t = 100, 1.0
+        N_f = N // 2 + 1
         frequencies = np.fft.rfftfreq(N, delta_t)
-
-        # Simple constant PSD model
-        def constant_psd_model(freqs, params):
-            return np.ones_like(freqs) * params['amplitude']
-
-        # Generate synthetic data with known PSD
         psd_true = 2.0
-        # Real parts for frequency domain data
-        np.random.seed(42)
-        real_parts = np.random.normal(0, np.sqrt(psd_true * N / (2 * delta_t)), len(frequencies))
-        data = real_parts.astype(complex)
+
+        def model(freqs, params):
+            return _diagonal_cov(params['psd'], len(freqs))  # (N_f, 3, 3)
 
         return {
-            'frequencies': frequencies,
-            'data': data,
             'N': N,
             'delta_t': delta_t,
-            'model': constant_psd_model,
-            'psd_true': psd_true
+            'frequencies': frequencies,
+            'data': _make_data(N_f),
+            'model': model,
+            'psd_true': psd_true,
         }
 
-    @pytest.fixture
-    def masked_setup(self, simple_setup):
-        """Setup with frequency masking."""
-        setup = simple_setup.copy()
-        # Mask out first and last 10% of frequencies
-        n_freq = len(setup['frequencies'])
-        mask = np.ones(n_freq, dtype=bool)
-        mask[:n_freq//10] = False
-        mask[-n_freq//10:] = False
-        setup['mask'] = mask
-        return setup
-
-    def test_basic_computation(self, simple_setup):
-        """Test basic likelihood computation runs without error."""
+    def test_correct_psd_preferred(self, setup):
         from lisa_noise.likelihood.likelihood import log_likelihood
 
-        params = {'amplitude': simple_setup['psd_true']}
-
-        logl = log_likelihood(
-            simple_setup['frequencies'],
-            simple_setup['data'],
-            params,
-            simple_setup['model'],
-            simple_setup['N'],
-            simple_setup['delta_t']
-        )
-
-        assert np.isfinite(logl), "Log likelihood should be finite"
-        assert np.isreal(logl), "Log likelihood should be real"
-        assert logl < 0, "Log likelihood should be negative for typical data"
-
-    def test_correct_psd_gives_reasonable_likelihood(self, simple_setup):
-        """Test that correct PSD gives reasonable likelihood value."""
-        from lisa_noise.likelihood.likelihood import log_likelihood
-
-        # Correct PSD
-        correct_params = {'amplitude': simple_setup['psd_true']}
         logl_correct = log_likelihood(
-            simple_setup['frequencies'],
-            simple_setup['data'],
-            correct_params,
-            simple_setup['model'],
-            simple_setup['N'],
-            simple_setup['delta_t']
+            setup['frequencies'], setup['data'],
+            {'psd': setup['psd_true']},
+            setup['model'], setup['N'], setup['delta_t'],
         )
-
-        # Very wrong PSD (10x off)
-        wrong_params = {'amplitude': simple_setup['psd_true'] * 10}
         logl_wrong = log_likelihood(
-            simple_setup['frequencies'],
-            simple_setup['data'],
-            wrong_params,
-            simple_setup['model'],
-            simple_setup['N'],
-            simple_setup['delta_t']
+            setup['frequencies'], setup['data'],
+            {'psd': setup['psd_true'] * 10},
+            setup['model'], setup['N'], setup['delta_t'],
         )
+        assert logl_correct > logl_wrong
 
-        assert logl_correct > logl_wrong, "Correct PSD should give higher likelihood"
+    def test_matches_core_function(self, setup):
+        from lisa_noise.likelihood.likelihood import log_likelihood, _log_likelihood_from_cov
 
-    def test_masking_works(self, masked_setup):
-        """Test that frequency masking works correctly."""
-        from lisa_noise.likelihood.likelihood import log_likelihood
+        N_f = len(setup['frequencies'])
+        cov = _diagonal_cov(setup['psd_true'], N_f)
 
-        params = {'amplitude': masked_setup['psd_true']}
-
-        # With mask
-        logl_masked = log_likelihood(
-            masked_setup['frequencies'],
-            masked_setup['data'],
-            params,
-            masked_setup['model'],
-            masked_setup['N'],
-            masked_setup['delta_t'],
-            mask=masked_setup['mask']
+        logl_wrapper = log_likelihood(
+            setup['frequencies'], setup['data'],
+            {'psd': setup['psd_true']},
+            setup['model'], setup['N'], setup['delta_t'],
         )
-
-        # Without mask
-        logl_full = log_likelihood(
-            masked_setup['frequencies'],
-            masked_setup['data'],
-            params,
-            masked_setup['model'],
-            masked_setup['N'],
-            masked_setup['delta_t']
+        logl_core = _log_likelihood_from_cov(
+            setup['data'], cov, setup['N'], setup['delta_t']
         )
-
-        assert logl_masked != logl_full, "Masked likelihood should differ from unmasked"
-        assert np.isfinite(logl_masked), "Masked likelihood should be finite"
-
-    def test_zero_psd_handling(self, simple_setup):
-        """Test handling of zero or negative PSD values."""
-        from lisa_noise.likelihood.likelihood import log_likelihood
-
-        def bad_psd_model(freqs, params):
-            return np.zeros_like(freqs)
-
-        params = {'amplitude': 0.0}
-
-        logl = log_likelihood(
-            simple_setup['frequencies'],
-            simple_setup['data'],
-            params,
-            bad_psd_model,
-            simple_setup['N'],
-            simple_setup['delta_t']
-        )
-
-        # Should return large negative value, not NaN or inf
-        assert np.isfinite(logl), "Should handle zero PSD gracefully"
-        assert logl < -1e100, "Should return very negative value for invalid PSD"
-
-    def test_deterministic_computation(self, simple_setup):
-        """Test that computation is deterministic (same inputs = same output)."""
-        from lisa_noise.likelihood.likelihood import log_likelihood
-
-        params = {'amplitude': simple_setup['psd_true']}
-
-        logl1 = log_likelihood(
-            simple_setup['frequencies'],
-            simple_setup['data'],
-            params,
-            simple_setup['model'],
-            simple_setup['N'],
-            simple_setup['delta_t']
-        )
-
-        logl2 = log_likelihood(
-            simple_setup['frequencies'],
-            simple_setup['data'],
-            params,
-            simple_setup['model'],
-            simple_setup['N'],
-            simple_setup['delta_t']
-        )
-
-        assert logl1 == logl2, "Computation should be deterministic"
-
-    def test_complex_data_handling(self, simple_setup):
-        """Test that complex data is handled correctly."""
-        from lisa_noise.likelihood.likelihood import log_likelihood
-
-        # Add imaginary components
-        data_complex = simple_setup['data'] + 1j * np.random.randn(len(simple_setup['data']))
-        params = {'amplitude': simple_setup['psd_true']}
-
-        logl = log_likelihood(
-            simple_setup['frequencies'],
-            data_complex,
-            params,
-            simple_setup['model'],
-            simple_setup['N'],
-            simple_setup['delta_t']
-        )
-
-        assert np.isfinite(logl), "Should handle complex data"
-        assert np.isreal(logl), "Output should be real"
+        assert logl_wrapper == logl_core
 
 
 class TestArrayAgnostic:
-    """Test that likelihood works with different array backends."""
+    """Verify the xp pattern works with JAX."""
 
-    def test_numpy_backend(self):
-        """Test with NumPy arrays."""
-        from lisa_noise.likelihood.likelihood import log_likelihood
+    @pytest.fixture
+    def setup(self):
+        N, delta_t = 50, 1.0
+        N_f = N // 2 + 1
+        return {
+            'N': N,
+            'delta_t': delta_t,
+            'data': _make_data(N_f),
+            'cov': _diagonal_cov(2.0, N_f),
+        }
 
-        N = 50
-        delta_t = 1.0
-        frequencies = np.fft.rfftfreq(N, delta_t)
-        data = np.random.randn(len(frequencies)) + 0j
+    def test_numpy_backend(self, setup):
+        from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
 
-        def model(freqs, params):
-            return np.ones_like(freqs) * params['psd']
-
-        params = {'psd': 2.0}
-
-        logl = log_likelihood(frequencies, data, params, model, N, delta_t)
-
-        assert np.ndim(logl) == 0, "Should return scalar"
-        assert np.isfinite(logl), "Should be finite"
+        logl = _log_likelihood_from_cov(
+            setup['data'], setup['cov'], setup['N'], setup['delta_t'], xp=np
+        )
+        assert np.isfinite(logl)
 
     @pytest.mark.skipif(
-        not pytest.importorskip("jax", reason="JAX not available"),
-        reason="JAX not installed"
+        not pytest.importorskip('jax', reason='JAX not available'),
+        reason='JAX not installed',
     )
-    def test_jax_backend(self):
-        """Test with JAX arrays."""
-        jax = pytest.importorskip("jax")
+    def test_jax_backend_matches_numpy(self, setup):
+        jax = pytest.importorskip('jax')
         import jax.numpy as jnp
-        from lisa_noise.likelihood.likelihood import log_likelihood
+        from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
 
-        N = 50
-        delta_t = 1.0
-        frequencies = jnp.array(np.fft.rfftfreq(N, delta_t))
-        data = jnp.array(np.random.randn(len(frequencies)) + 0j)
+        data_jax = jnp.array(setup['data'])
+        cov_jax = jnp.array(setup['cov'])
 
-        def model(freqs, params):
-            return jnp.ones_like(freqs) * params['psd']
-
-        params = {'psd': 2.0}
-
-        logl = log_likelihood(frequencies, data, params, model, N, delta_t, xp=jnp)
-
-        # JAX should work and return a JAX array or scalar
-        assert jnp.isfinite(logl), "Should be finite with JAX"
-
-        # Test that it's JIT-able
-        jitted_logl = jax.jit(
-            lambda f, d, p: log_likelihood(f, d, p, model, N, delta_t, xp=jnp)
+        logl_np = _log_likelihood_from_cov(
+            setup['data'], setup['cov'], setup['N'], setup['delta_t'], xp=np
         )
-        logl_jitted = jitted_logl(frequencies, data, params)
+        logl_jax = _log_likelihood_from_cov(
+            data_jax, cov_jax, setup['N'], setup['delta_t'], xp=jnp
+        )
+        np.testing.assert_allclose(float(logl_jax), float(logl_np), rtol=1e-6)
 
-        assert jnp.allclose(logl, logl_jitted), "JIT should give same result"
+    @pytest.mark.skipif(
+        not pytest.importorskip('jax', reason='JAX not available'),
+        reason='JAX not installed',
+    )
+    def test_jax_jit_compatible(self, setup):
+        jax = pytest.importorskip('jax')
+        import jax.numpy as jnp
+        from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
+
+        data_jax = jnp.array(setup['data'])
+        cov_jax = jnp.array(setup['cov'])
+
+        jitted = jax.jit(
+            lambda d, c: _log_likelihood_from_cov(d, c, setup['N'], setup['delta_t'], xp=jnp)
+        )
+        logl_jit = jitted(data_jax, cov_jax)
+        logl_ref = _log_likelihood_from_cov(
+            data_jax, cov_jax, setup['N'], setup['delta_t'], xp=jnp
+        )
+        np.testing.assert_allclose(float(logl_jit), float(logl_ref), rtol=1e-6)
