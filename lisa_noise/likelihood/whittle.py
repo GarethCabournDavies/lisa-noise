@@ -8,7 +8,7 @@ were produced — any user who can supply them can call it directly.
 """
 
 import numpy as np
-
+from lisa_noise.modelled.gen_covariance import _inv_3x3_hermitian, _logdet_3x3_hermitian
 
 def whittle_log_likelihood(data_fft, cov, N, delta_t):
     r"""Whittle log-likelihood for three-channel TDI data.
@@ -56,65 +56,4 @@ def whittle_log_likelihood(data_fft, cov, N, delta_t):
     return -np.sum(log_det) - 0.5 * np.sum(quad)
 
 
-# ── optimised 3×3 Hermitian linear algebra ───────────────────────────────────
 
-def _inv_3x3_hermitian(C):
-    """Vectorised inverse of an array of 3×3 Hermitian matrices.
-
-    Parameters
-    ----------
-    C : (N, 3, 3) complex array
-
-    Returns
-    -------
-    C_inv : (N, 3, 3) complex array
-    """
-    a = C[:, 0, 0]; b = C[:, 0, 1]; c = C[:, 0, 2]
-    d = C[:, 1, 1]; e = C[:, 1, 2]
-    f = C[:, 2, 2]
-
-    # Cofactors
-    A = d * f - e * np.conj(e)
-    B = c * np.conj(e) - b * f
-    Cc = b * np.conj(e) - c * d
-    D = a * f - c * np.conj(c)
-    E = b * np.conj(c) - a * e
-    F = a * d - b * np.conj(b)
-
-    det = np.real(a * A + b * B + c * Cc)
-
-    inv = np.empty_like(C)
-    inv[:, 0, 0] = A / det
-    inv[:, 0, 1] = B / det
-    inv[:, 0, 2] = Cc / det
-    inv[:, 1, 0] = np.conj(B) / det
-    inv[:, 1, 1] = D / det
-    inv[:, 1, 2] = E / det
-    inv[:, 2, 0] = np.conj(Cc) / det
-    inv[:, 2, 1] = np.conj(E) / det
-    inv[:, 2, 2] = F / det
-
-    return inv
-
-
-def _logdet_3x3_hermitian(C):
-    """Vectorised log-determinant of an array of 3×3 Hermitian matrices.
-
-    Parameters
-    ----------
-    C : (N, 3, 3) complex array
-
-    Returns
-    -------
-    logdet : (N,) float array
-    """
-    a = C[:, 0, 0]; b = C[:, 0, 1]; c = C[:, 0, 2]
-    d = C[:, 1, 1]; e = C[:, 1, 2]
-    f = C[:, 2, 2]
-
-    det = np.real(
-        a * (d * f - e * np.conj(e))
-        - b * (np.conj(b) * f - e * np.conj(c))
-        + c * (np.conj(b) * np.conj(e) - d * np.conj(c))
-    )
-    return np.log(np.maximum(det, 1e-300))
