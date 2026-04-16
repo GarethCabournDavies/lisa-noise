@@ -2,7 +2,7 @@
 from __future__ import annotations
 from typing import Any, Callable, Optional
 import numpy as np
-from lisa_models.linalg import _inverse_and_logdet_3x3
+from lisa_noise.linalg import _inverse_and_logdet_3x3
 # Array-agnostic type alias
 Array = Any
 
