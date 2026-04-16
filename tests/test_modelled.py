@@ -4,10 +4,6 @@ import numpy as np
 from lisa_noise.modelled.knots import build_knots, psds_from_cfg
 
 
-segwo = pytest.importorskip("segwo", reason="segwo not installed")
-pytdi = pytest.importorskip("pytdi", reason="pytdi not installed")
-
-
 # ── Fixtures ─────────────────────────────────────────────────────────────────
 
 @pytest.fixture
