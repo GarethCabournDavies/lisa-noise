@@ -1,65 +1,99 @@
 # Licensed under an apache style license -- see LICENSE.md
-
+from __future__ import annotations
+from typing import Any, Callable, Optional
 import numpy as np
+from lisa_models.linalg import _inverse_and_logdet_3x3
+# Array-agnostic type alias
+Array = Any
 
 
 def log_likelihood(
-    frequency_array,
-    data,
-    parameters,
-    model,
-    N,
-    delta_t,
-    minimum=1e-4,
-    maximum=1e-1,
-    log=False,
-    **kwargs,
-):
-    """Whittle log-likelihood for frequency-domain noise data. This function
-    computes the log-likelihood for Gaussian noise in the frequency domain
-    using the Whittle approximation.
+    frequency_array: Array,
+    data: Array,
+    parameters: dict,
+    model: Callable[[Array, dict], Array],
+    N: int,
+    delta_t: float,
+    mask: Optional[Array] = None,
+    xp: Any = np,
+) -> Array:
+    """Multivariate Whittle log-likelihood for LISA XYZ frequency-domain data.
+
+    Parameters
+    ----------
+    frequency_array : Array
+        Frequencies passed to ``model``, shape (N_f,).
+    data : Array
+        Complex frequency-domain XYZ data, shape (N_f, 3).
+    parameters : dict
+        Model parameters passed to ``model``.
+    model : Callable[[Array, dict], Array]
+        Returns the one-sided CSD matrix as ``model(frequency_array,
+        parameters)``, shape (N_f, 3, 3).
+    N : int
+        Number of time-domain samples used to produce ``data``.
+    delta_t : float
+        Time-domain sampling interval in seconds.
+    mask : Array of bool, optional
+        Boolean mask of shape (N_f,). Only True bins are included.
+    xp : module, optional
+        Array module (numpy or jax.numpy). Defaults to numpy.
+
+    Returns
+    -------
+    Array
+        Scalar log-likelihood value. Returns -1e300 if NaN or Inf.
     """
-    bounds = (frequency_array > minimum) * (frequency_array < maximum)
-    data = data[bounds]
-    PSD_prop = model(frequency_array, parameters)
-    PSD_prop = PSD_prop[bounds]
+    cov = model(frequency_array, parameters)
+    return _log_likelihood_from_cov(data, cov, N, delta_t, mask, xp)
 
-    # Log of PSD normalization term (summed over all frequencies)
-    if log:
-        _real_data = np.real(data)
-        coeff = delta_t * (1 / N)
-        first_term = -1 * np.sum(PSD_prop - np.log(delta_t))
-        second_term = -2 * coeff * np.sum(np.exp(2 * _real_data - PSD_prop))
-        constant_0_nonlog_term = (
-            -1 * coeff * np.sum(np.exp(2 * _real_data[0] - PSD_prop[0]))
-        )
-        constant_0_log_term = -0.5 * (PSD_prop[0] - np.log(delta_t))
-        constant_neg1_nonlog_term = (
-            -1 * coeff * np.sum(np.exp(2 * _real_data[-1] - PSD_prop[-1]))
-        )
-        constant_neg1_log_term = -0.5 * (PSD_prop[-1] - np.log(delta_t))
-    else:
-        first_term = -np.sum(np.log(PSD_prop / delta_t))
-        second_term = -2 * delta_t * np.sum(np.abs(data) ** 2 / (N * PSD_prop))
-        constant_0_nonlog_term = (
-            -1 * delta_t * np.sum(np.abs(data[0]) ** 2 / (N * PSD_prop[0]))
-        )
-        constant_0_log_term = -0.5 * np.log(PSD_prop[0] / delta_t)
-        constant_neg1_nonlog_term = (
-            -1 * delta_t * np.sum(np.abs(data[-1]) ** 2 / (N * PSD_prop[-1]))
-        )
-        constant_neg1_log_term = -0.5 * np.log(PSD_prop[-1] / delta_t)
 
-    logl = (
-        first_term
-        + second_term
-        + constant_0_log_term
-        + constant_neg1_log_term
-        + constant_0_nonlog_term
-        + constant_neg1_nonlog_term
-    )
-    if np.isnan(logl):
-        return -1e300
-    elif np.isinf(logl):
-        return -1e300
-    return np.real(logl)
+def _log_likelihood_from_cov(
+    data: Array,
+    cov: Array,
+    N: int,
+    delta_t: float,
+    mask: Optional[Array] = None,
+    xp: Any = np,
+) -> Array:
+    """Core Whittle likelihood math on a precomputed covariance.
+
+    Parameters
+    ----------
+    data : Array
+        Complex frequency-domain XYZ data, shape (N_f, 3).
+    cov : Array
+        One-sided CSD matrix at each frequency, shape (N_f, 3, 3).
+    N : int
+        Number of time-domain samples used to produce ``data``.
+    delta_t : float
+        Time-domain sampling interval in seconds.
+    mask : Array of bool, optional
+        Boolean mask of shape (N_f,). Only True bins are included.
+    xp : module, optional
+        Array module (numpy or jax.numpy). Defaults to numpy.
+
+    Returns
+    -------
+    Array
+        Scalar log-likelihood value. Returns -1e300 if NaN or Inf.
+    """
+    if mask is not None:
+        data = data[mask]
+        cov = cov[mask]
+
+    cov_norm = cov / delta_t              # effective DFT covariance
+
+    inv_cov, log_det = _inverse_and_logdet_3x3(cov_norm, xp)
+
+    quad = xp.einsum(
+        'fi,fij,fj->f', xp.conj(data), inv_cov, data
+    )  # (N_f,)
+
+    # Sum over all bins treating each as a full complex bin
+    logl = -xp.sum(log_det) - (2.0 / N) * xp.real(xp.sum(quad))
+
+    fallback = xp.asarray(-1e300, dtype=xp.asarray(logl).dtype)
+    logl = xp.where(xp.isnan(logl) | xp.isinf(logl), fallback, logl)
+    return xp.real(logl)
+
