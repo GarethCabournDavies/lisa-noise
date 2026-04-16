@@ -50,6 +50,59 @@ def knots(
     return np.concatenate((_prior, main, _post))
 
 
+def eval_spline_from_basis(B_free, b_ghost, params):
+    """Evaluate a spline at pre-computed frequencies via the design matrix.
+
+    Equivalent to calling the spline directly with the full knot values but
+    performs only a matmul — no scipy calls. Intended for use inside MCMC
+    hot loops with any array backend.
+
+    Parameters
+    ----------
+    B_free : (N_eval, N_free) array
+        Basis columns for the free (non-ghost) knots, from
+        :func:`spline_basis`.
+    b_ghost : (N_eval,) array
+        Pre-computed contribution of the fixed ghost knots.
+    params : (N_free,) array
+        Current knot values (e.g. log10 PSD at the free knots).
+
+    Returns
+    -------
+    (N_eval,) array
+        Spline values at the evaluation frequencies.
+    """
+    return B_free @ params + b_ghost
+
+
+def spline_basis(knot_x, eval_x, log=True):
+    """Build a cubic spline design matrix.
+
+    Converts spline evaluation into a pure matrix-vector multiply with no
+    scipy calls at evaluation time:
+
+        y(eval_x) ≈ B @ y_knots
+
+    Parameters
+    ----------
+    knot_x : (N_knots,) array
+        Knot positions.
+    eval_x : (N_eval,) array
+        Positions at which to evaluate the spline.
+    log : bool, optional
+        If True, work in log10 space (both axes). Recommended for quantities
+        spanning many decades such as PSDs. Default True.
+
+    Returns
+    -------
+    B : (N_eval, N_knots) ndarray
+        Design matrix. ``B @ y_knots`` gives spline values at ``eval_x``.
+    """
+    x_k = np.log10(knot_x) if log else np.asarray(knot_x, dtype=float)
+    x_e = np.log10(eval_x) if log else np.asarray(eval_x, dtype=float)
+    return spline(x_e, np.eye(len(knot_x)), x_k)
+
+
 def spline(frequency_array, data, knots, bounds=None, kind="cubic", **kwargs):
     """Evaluate a spline that fits the provided data. By default a cubic spline
     is used.
@@ -117,7 +170,7 @@ def spline_plus_inverse_lorentzian(
     log: bool, optional
         If True, return the log of the spline plus lorentzian
     """
-    from .lorentzian import _lorentzian_shape, inverse_lorentzian
+    from lisa_noise.unmodelled.lorentzian import _lorentzian_shape, inverse_lorentzian
 
     data = np.asarray(data)
     if n_lorentz == 0:
