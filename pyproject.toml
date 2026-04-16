@@ -35,6 +35,7 @@ dependencies = [
 
 [project.optional-dependencies]
 modelled = [
+	"segwo"
 ]
 extras = [
         "bilby",
