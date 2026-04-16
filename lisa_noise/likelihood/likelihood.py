@@ -77,11 +77,14 @@ def _log_likelihood_from_cov(
     Array
         Scalar log-likelihood value. Returns -1e300 if NaN or Inf.
     """
-    if mask is not None:
-        data = data[mask]
-        cov = cov[mask]
-
     cov_norm = cov / delta_t              # effective DFT covariance
+
+    if mask is not None:
+        # Substitute excluded bins with identity cov and zero data so masked bins
+        # contribute 0 to log_det and quad without changing array shapes (JAX JIT).
+        eye = xp.broadcast_to(xp.eye(3, dtype=cov_norm.dtype)[None], cov_norm.shape)
+        cov_norm = xp.where(mask[:, None, None], cov_norm, eye)
+        data = xp.where(mask[:, None], data, xp.zeros_like(data))
 
     inv_cov, log_det = _inverse_and_logdet_3x3(cov_norm, xp)
 
