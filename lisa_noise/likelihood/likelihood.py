@@ -93,10 +93,6 @@ def _log_likelihood_from_cov(
     # Sum over all bins treating each as a full complex bin
     logl = -xp.sum(log_det) - (2.0 / N) * xp.real(xp.sum(quad))
 
-    # DC (k=0) and Nyquist (k=-1) are real-valued: add back the half-weight
-    logl = logl + 0.5 * log_det[0] + (1.0 / N) * xp.real(quad[0])
-    logl = logl + 0.5 * log_det[-1] + (1.0 / N) * xp.real(quad[-1])
-
     fallback = xp.asarray(-1e300, dtype=xp.asarray(logl).dtype)
     logl = xp.where(xp.isnan(logl) | xp.isinf(logl), fallback, logl)
     return xp.real(logl)
