@@ -1,6 +1,9 @@
 import numpy as np
 
-from lisa_noise.io.read import read_mojito_data, process_mojito_data
+from MojitoProcessor.io.read import load_file
+from MojitoProcessor.process.sigprocess import process_pipeline
+
+from lisa_noise.modelled.config import processing_config
 from lisa_noise.modelled.gen_covariance import TDI2NoiseModel, psds_from_cfg
 from lisa_noise.modelled.mask import build_likelihood_mask, apply_mask
 from lisa_noise.modelled.spline_knots import build_spline_knots, params_to_psds
@@ -9,8 +12,9 @@ from lisa_noise.likelihood.whittle import whittle_log_likelihood
 
 # Read and process the data stream
 data_file = "../mojito_data/noise_data/NOISE_731d_0.25s_L1_source0_0_20251206T220508924302Z.h5"
-data = read_mojito_data(data_file, load_days=7.0)
-processed_data = process_mojito_data(data)
+data = load_file(data_file, load_days=7.0)
+cfg = processing_config()
+processed_data = process_pipeline(data, **cfg)
 
 noise_data = processed_data["segment0"]
 
