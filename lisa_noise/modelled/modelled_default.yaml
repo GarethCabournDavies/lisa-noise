@@ -1,0 +1,41 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# All values shown here are the defaults.  Fields not present in your
+# override file fall back to these defaults.
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+# ── Science band ──────────────────────────────────────────────────────────────
+science_band:
+  f_min: 1.0e-4   # Hz  — lower edge of the frequency band used in the likelihood
+  f_max: 1.0e-1   # Hz  — upper edge
+
+
+# ── Instrument noise seed (used only to initialise knot values) ───────────────
+# These parameters define the parametric TMA and OMS shapes passed to
+# psds_from_cfg / build_knots.  They are NOT sampled; they only set the
+# starting point for the MCMC walkers.
+instrument:
+  testmass_asds:         3.0e-15   # m/s²/√Hz  — TMA amplitude spectral density
+  testmass_fknees:       4.0e-4    # Hz        — TMA low-frequency knee
+  testmass_fbreak:       8.0e-3    # Hz        — TMA high-frequency break
+  oms_sci_carrier_asds:  15.0e-12  # m/√Hz     — OMS amplitude spectral density
+  oms_fknees:            2.0e-3    # Hz        — OMS low-frequency knee
+
+
+# ── Spline knot placement ─────────────────────────────────────────────────────
+knots:
+  n_oms_knots: 8   # number of OMS knots inside the science band (log-uniform spacing)
+  # TMA knots are placed adaptively around the spectral turning point;
+  # their count is determined automatically from the science band and fbreak.
+
+
+# ── Likelihood mask ───────────────────────────────────────────────────────────
+# Controls which frequency bins are excluded from the Whittle likelihood.
+# Bins near TDI-2 PSD/CSD nulls are masked to avoid near-singular covariances.
+mask:
+  n_buffer:             100    # bins masked either side of each null centre
+  min_null_depth:       100.0  # auto-PSD null detection threshold (ratio)
+  min_null_depth_cross: 10.0   # cross-PSD null detection threshold (ratio)
+  cluster_tolerance:    10     # detections within this many bins are merged
+  search_window:        20     # bins searched around each cluster centre
+
