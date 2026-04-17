@@ -1178,6 +1178,7 @@ dev = [
     { name = "jax" },
     { name = "pre-commit" },
     { name = "pytest" },
+    { name = "pytest-cov" },
 ]
 docs = [
     { name = "furo" },
@@ -1194,10 +1195,6 @@ lint = [
 ]
 modelled = [
     { name = "segwo" },
-]
-test = [
-    { name = "pytest" },
-    { name = "pytest-cov" },
 ]
 
 [package.metadata]
@@ -1216,15 +1213,14 @@ requires-dist = [
     { name = "pre-commit", marker = "extra == 'dev'" },
     { name = "pycbc", marker = "extra == 'extras'" },
     { name = "pytest", marker = "extra == 'dev'" },
-    { name = "pytest", marker = "extra == 'test'" },
-    { name = "pytest-cov", marker = "extra == 'test'" },
+    { name = "pytest-cov", marker = "extra == 'dev'" },
     { name = "ruff", marker = "extra == 'lint'" },
     { name = "scipy", specifier = ">=1.8.0" },
     { name = "segwo", specifier = ">=1.2.0" },
     { name = "segwo", marker = "extra == 'modelled'" },
     { name = "sphinx", marker = "extra == 'docs'" },
 ]
-provides-extras = ["modelled", "extras", "test", "docs", "lint", "dev"]
+provides-extras = ["modelled", "extras", "docs", "lint", "dev"]
 
 [[package]]
 name = "lisaconstants"
