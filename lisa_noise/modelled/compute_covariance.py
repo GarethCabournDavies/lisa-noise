@@ -50,11 +50,18 @@ def _interpolate_ltts(data: dict, t0: float) -> np.ndarray:
         Light travel times in segwo link order [12, 23, 31, 13, 32, 21].
     """
     ltt_times = data["ltt_times"]
-    ltts = np.array([
-        interp1d(ltt_times, data["ltts"][key], kind="linear",
-                 bounds_error=False, fill_value="extrapolate")(t0)
-        for key in ["12", "23", "31", "13", "32", "21"]
-    ])
+    ltts = np.array(
+        [
+            interp1d(
+                ltt_times,
+                data["ltts"][key],
+                kind="linear",
+                bounds_error=False,
+                fill_value="extrapolate",
+            )(t0)
+            for key in ["12", "23", "31", "13", "32", "21"]
+        ]
+    )
     return ltts[np.newaxis, :]  # (1, 6)
 
 
@@ -204,8 +211,12 @@ class TDI2NoiseModel:
         xp = self._xp
         n = self._n_free_tma
 
-        log10_S_tma = eval_spline_from_basis(self._B_free_tma, self._b_ghost_tma, params[:n])
-        log10_S_oms = eval_spline_from_basis(self._B_free_oms, self._b_ghost_oms, params[n:])
+        log10_S_tma = eval_spline_from_basis(
+            self._B_free_tma, self._b_ghost_tma, params[:n]
+        )
+        log10_S_oms = eval_spline_from_basis(
+            self._B_free_oms, self._b_ghost_oms, params[n:]
+        )
 
         # exp(ln10 * x) uses the vectorised exp kernel; faster than 10**x
         S_tma = xp.exp(_LOG10 * log10_S_tma)

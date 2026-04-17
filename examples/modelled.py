@@ -31,7 +31,9 @@ OUTPUT_FILE = "new_test.h5"
 OVERWRITE = True  # True: delete existing backend and restart; False: resume if possible
 
 # ── Load and process data ───────────────────────────────────────────────────
-data_file = "../mojito_data/noise_data/NOISE_731d_0.25s_L1_source0_0_20251206T220508924302Z.h5"
+data_file = (
+    "../mojito_data/noise_data/NOISE_731d_0.25s_L1_source0_0_20251206T220508924302Z.h5"
+)
 data = load_file(data_file, load_days=None)
 cfg = processing_config()
 processed_data = process_pipeline(data, **cfg)
@@ -43,12 +45,14 @@ freq, noise_data_fft = noise_data.fft()
 science_mask = (freq >= SCIENCE_BAND[0]) & (freq <= SCIENCE_BAND[1])
 freq_sci = freq[science_mask]
 
-# Stack FFT data into (N_f, 3) — expected by _log_likelihood_from_cov
-data_arr = np.column_stack([
-    noise_data_fft["X"][science_mask],
-    noise_data_fft["Y"][science_mask],
-    noise_data_fft["Z"][science_mask],
-])
+# Stack FFT data into (N_f, 3) array
+data_arr = np.column_stack(
+    [
+        noise_data_fft["X"][science_mask],
+        noise_data_fft["Y"][science_mask],
+        noise_data_fft["Z"][science_mask],
+    ]
+)
 
 N = noise_data.N
 delta_t = noise_data.dt
@@ -60,12 +64,12 @@ noise_model = TDI2NoiseModel(freq_sci, data, knots, t0=t0)
 
 # Initial parameter vector from knot seed values
 tma, oms = knots["tma"], knots["oms"]
-x0 = np.concatenate([
-    tma["log10_value"][~tma["ghost_mask"]],
-    oms["log10_value"][~oms["ghost_mask"]],
-])
-n_free_tma = int(np.sum(~tma["ghost_mask"]))
-ndim = len(x0)
+x0 = np.concatenate(
+    [
+        tma["log10_value"][~tma["ghost_mask"]],
+        oms["log10_value"][~oms["ghost_mask"]],
+    ]
+)
 
 # Build likelihood mask from initial covariance (excludes PSD/CSD nulls)
 C_init = noise_model(freq_sci, x0)

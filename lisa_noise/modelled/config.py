@@ -47,11 +47,11 @@ def processing_config(overrides=None):
     }
 
     trim_kwargs = {
-        "fraction": 0.02,           # Fraction trimmed from each end
+        "fraction": 0.02,  # Fraction trimmed from each end
     }
 
     truncate_kwargs = {
-        "days": 7.0,                # Segment length in days
+        "days": 7.0,  # Segment length in days
     }
 
     window_kwargs = {
@@ -66,7 +66,10 @@ def processing_config(overrides=None):
     # Merge user overrides
     cfg = {
         "channels": overrides.get("channels", channels),
-        "downsample_kwargs": {**downsample_kwargs, **overrides.get("downsample_kwargs", {})},
+        "downsample_kwargs": {
+            **downsample_kwargs,
+            **overrides.get("downsample_kwargs", {}),
+        },
         "filter_kwargs": {**filter_kwargs, **overrides.get("filter_kwargs", {})},
         "trim_kwargs": {**trim_kwargs, **overrides.get("trim_kwargs", {})},
         "truncate_kwargs": {**truncate_kwargs, **overrides.get("truncate_kwargs", {})},

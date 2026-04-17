@@ -5,8 +5,13 @@ from scipy.interpolate import CubicSpline, interp1d
 
 
 def knots(
-    minimum, maximum, n_knots, ghost_knots=None, log_knots=True,
-    ghost_minimum=None, ghost_maximum=None
+    minimum,
+    maximum,
+    n_knots,
+    ghost_knots=None,
+    log_knots=True,
+    ghost_minimum=None,
+    ghost_maximum=None,
 ):
     """Add functionality to return equally spaced knots in either log or
     linear spaces. By default, n_knots are placed between the specified
@@ -106,7 +111,7 @@ def spline_basis(knot_x, eval_x, log=True):
 def spline(frequency_array, data, knots, bounds=None, kind="cubic", **kwargs):
     """Evaluate a spline that fits the provided data. By default a cubic spline
     is used.
-    
+
     Parameters
     ----------
     frequency_array: np.ndarray
@@ -132,15 +137,22 @@ def spline(frequency_array, data, knots, bounds=None, kind="cubic", **kwargs):
             cs = CubicSpline(knots, data)
         else:
             cs = interp1d(knots, data, kind=kind, **kwargs)
-    except  Exception as e:
+    except Exception as e:
         raise ValueError("Unknown interpolation kind: %s" % (e))
     return cs(frequency_array[bounds])
 
 
 def spline_plus_inverse_lorentzian(
-    frequency_array, data, knots, n_lorentz, kind="cubic",
-    min_val=1e-16, smoothing_window=5, smoothing_poly=2, alpha=0.7,
-    log=True
+    frequency_array,
+    data,
+    knots,
+    n_lorentz,
+    kind="cubic",
+    min_val=1e-16,
+    smoothing_window=5,
+    smoothing_poly=2,
+    alpha=0.7,
+    log=True,
 ):
     """Evaluate a spline plus a series of inverse lorentzians that fits the
     provided data. By default a cubic spline is used.
@@ -170,7 +182,7 @@ def spline_plus_inverse_lorentzian(
     log: bool, optional
         If True, return the log of the spline plus lorentzian
     """
-    from lisa_noise.unmodelled.lorentzian import _lorentzian_shape, inverse_lorentzian
+    from lisa_noise.unmodelled.lorentzian import _lorentzian_shape
 
     data = np.asarray(data)
     if n_lorentz == 0:
@@ -178,8 +190,8 @@ def spline_plus_inverse_lorentzian(
 
     frequency_array = frequency_array
     # Separate spline knots and Lorentzian parameters
-    spline_data = data[:-4 * n_lorentz]
-    lor_params_flat = data[-4 * n_lorentz:]
+    spline_data = data[: -4 * n_lorentz]
+    lor_params_flat = data[-4 * n_lorentz :]
 
     # Reshape parameters for easier handling: [[f0, Q, x_low, x_high], ...]
     lor_params = lor_params_flat.reshape(n_lorentz, 4)
@@ -241,5 +253,6 @@ def spline_plus_inverse_lorentzian(
 
     if smoothing_window is not None:
         from scipy.signal import savgol_filter
+
         base = savgol_filter(base, smoothing_window, smoothing_poly)
     return base

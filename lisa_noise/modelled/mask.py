@@ -230,6 +230,7 @@ def _create_channel_masks(nulls_dict, cov, freq, n_buffer=20,
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
+
 def build_likelihood_mask(
     freq,
     cov,
@@ -292,6 +293,7 @@ def build_likelihood_mask(
         mask &= m
 
     return mask
+
 
 
 def apply_mask(data, mask):

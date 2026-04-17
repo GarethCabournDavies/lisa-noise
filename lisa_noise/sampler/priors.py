@@ -6,7 +6,6 @@ Provides :func:`build_priors`, which takes the knot dict from
 ``eryn`` :class:`ProbDistContainer` together with the initial parameter vector.
 """
 
-import numpy as np
 from eryn.prior import ProbDistContainer, uniform_dist
 
 
@@ -65,9 +64,7 @@ def build_priors(
             if knot_f <= crossover_freq
             else prior_width_subdominant
         )
-        priors_dict[param_idx] = uniform_dist(
-            log_val - width / 2, log_val + width / 2
-        )
+        priors_dict[param_idx] = uniform_dist(log_val - width / 2, log_val + width / 2)
         x0_parts.append(log_val)
         param_idx += 1
 
@@ -83,9 +80,7 @@ def build_priors(
             if knot_f <= crossover_freq
             else prior_width_dominant
         )
-        priors_dict[param_idx] = uniform_dist(
-            log_val - width / 2, log_val + width / 2
-        )
+        priors_dict[param_idx] = uniform_dist(log_val - width / 2, log_val + width / 2)
         x0_parts.append(log_val)
         param_idx += 1
 

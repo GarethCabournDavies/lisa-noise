@@ -5,6 +5,7 @@ import numpy as np
 # Array-agnostic type alias
 Array = Any
 
+
 def _inverse_and_logdet_3x3(cov: Array, xp: Any = np) -> tuple[Array, Array]:
     """Analytic inverse and log-determinant of a batch of 3x3 Hermitian matrices.
 
