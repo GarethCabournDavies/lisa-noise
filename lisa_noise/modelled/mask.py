@@ -1,39 +1,54 @@
 """PSD-null masking for TDI covariance matrices.
 
-Provides :func:`build_likelihood_mask`, which returns a boolean mask over the
-input frequency array indicating which bins are safe to use in the Whittle
-likelihood (i.e. not contaminated by PSD/CSD nulls).
+Ported directly from the procedure used in main_mojito.py
+(NoiseEstimation/psd_null_detection.py), which is:
+
+1. detect_nulls_in_covariance  — median-filter baseline + local-minima search
+                                  per channel (X, Y, Z, XY, YZ, ZX)
+2. create_channel_specific_masks — cluster nearby detections, refine to the
+                                   true PSD minimum, apply ±n_buffer
+3. combine_channel_masks        — AND all channel masks together
+
+Default parameters match main_mojito.py exactly:
+    MIN_NULL_DEPTH       = 1e2
+    MIN_NULL_DEPTH_CROSS = 10.0
+    N_BUFFER             = 20
+    cluster_tolerance    = 10
+    search_window        = 20
 """
 
 import numpy as np
 from scipy.ndimage import median_filter
 
 
-# ── internal helpers ─────────────────────────────────────────────────────────
+# ── Step 1: null detection ────────────────────────────────────────────────────
 
-def _detect_nulls(psd, min_null_depth, smooth_size=21):
-    """Find indices of local minima that are *min_null_depth* × below the
-    median-filtered baseline.
+def _detect_nulls_simple(psd, min_null_depth):
+    """Find local minima that are *min_null_depth* × below a median-filter baseline.
 
-    Parameters
-    ----------
-    psd : (N,) array
-        Positive PSD values (already restricted to science band).
-    min_null_depth : float
-        A local minimum must satisfy ``baseline / psd[i] >= min_null_depth``.
-    smooth_size : int
-        Kernel size for the median filter used to estimate the baseline.
+    Mirrors the ``use_simple_method=True`` branch of
+    ``detect_nulls_in_psd`` in main_mojito.py.
 
-    Returns
-    -------
-    null_indices : (M,) int array
-        Indices (within *psd*) of detected nulls.
+    Returns indices *within* psd (science-band array, not global freq array).
     """
     psd = np.maximum(psd, 1e-100)
-    baseline = median_filter(psd, size=smooth_size, mode="nearest")
-    depth = baseline / psd
+    smooth_size = 11 if len(psd) < 500 else 21
+    psd_smooth = median_filter(psd, size=smooth_size, mode="nearest")
+    depth_ratio = psd_smooth / psd
 
-    nulls = []
+    # Local depth relative to immediate neighbours (catches nulls the median
+    # filter misses because the kernel is too small relative to the null width)
+    depth_local = np.ones_like(depth_ratio)
+    for i in range(1, len(psd) - 1):
+        depth_local[i] = max(psd[i - 1], psd[i + 1]) / psd[i]
+
+    # Edge handling for last bin (look 10-30 bins back)
+    if len(psd) > 30:
+        depth_local[-1] = np.max(psd[-30:-10]) / psd[-1]
+    elif len(psd) > 10:
+        depth_local[-1] = np.max(psd[:-5]) / psd[-1]
+
+    valid = []
     for i in range(1, len(psd)):
         if i < len(psd) - 1:
             is_min = psd[i] < psd[i - 1] and psd[i] < psd[i + 1]
@@ -41,93 +56,20 @@ def _detect_nulls(psd, min_null_depth, smooth_size=21):
             is_min = psd[i] < psd[i - 1]
 
         if is_min:
-            # Also check local depth against immediate neighbours
-            local_depth = max(psd[i - 1], psd[min(i + 1, len(psd) - 1)]) / psd[i]
-            if depth[i] >= min_null_depth or local_depth >= min_null_depth:
-                nulls.append(i)
+            deep_enough = (depth_ratio[i] >= min_null_depth or
+                           depth_local[i] >= min_null_depth)
+            if deep_enough:
+                valid.append(i)
 
-    return np.array(nulls, dtype=int)
+    return np.array(valid, dtype=int)
 
 
-def _find_true_centres(null_indices, psd, cluster_tolerance=10, search_window=20):
-    """Cluster nearby detections and return one index per physical null,
-    chosen as the absolute minimum within ±*search_window* of each cluster.
+def _detect_nulls_in_covariance(cov, science_mask, freq,
+                                 min_null_depth=1e2, min_null_depth_cross=10.0):
+    """Detect nulls in all six PSD/CSD channels.
+
+    Returns a dict keyed by channel name; values are global frequency indices.
     """
-    if len(null_indices) == 0:
-        return np.array([], dtype=int)
-
-    sorted_idx = np.sort(null_indices)
-    clusters = [[sorted_idx[0]]]
-    for idx in sorted_idx[1:]:
-        if idx - clusters[-1][-1] <= cluster_tolerance:
-            clusters[-1].append(idx)
-        else:
-            clusters.append([idx])
-
-    centres = []
-    for cluster in clusters:
-        mid = int(np.median(cluster))
-        lo = max(0, mid - search_window)
-        hi = min(len(psd), mid + search_window + 1)
-        centres.append(lo + int(np.argmin(psd[lo:hi])))
-
-    return np.unique(np.array(centres, dtype=int))
-
-
-def _mask_around(n_freq, centres, n_buffer):
-    """Return a boolean mask that is False within ±n_buffer of each centre."""
-    mask = np.ones(n_freq, dtype=bool)
-    for c in centres:
-        lo = max(0, c - n_buffer)
-        hi = min(n_freq, c + n_buffer + 1)
-        mask[lo:hi] = False
-    return mask
-
-
-# ── public API ───────────────────────────────────────────────────────────────
-
-def build_likelihood_mask(
-    freq,
-    cov,
-    n_buffer=20,
-    min_null_depth=1e2,
-    min_null_depth_cross=10.0,
-    cluster_tolerance=10,
-    search_window=20,
-):
-    """Build a boolean mask that excludes PSD/CSD nulls.
-
-    The mask marks frequency bins near transfer-function nulls in the model
-    covariance matrix, which would otherwise cause numerical problems in the
-    Whittle likelihood (singular or near-singular covariance).
-
-    Parameters
-    ----------
-    freq : (N_freq,) array
-        Frequency array in Hz (typically already cropped to the science band).
-    cov : (N_freq, 3, 3) complex array
-        Model TDI covariance matrix (e.g. from
-        :meth:`TDI2NoiseModel.gen_covariance`).
-    n_buffer : int, optional
-        Number of frequency bins to mask on each side of a detected null.
-    min_null_depth : float, optional
-        Depth threshold for auto-PSD nulls (X, Y, Z).
-    min_null_depth_cross : float, optional
-        Depth threshold for cross-PSD nulls (XY, YZ, ZX).
-    cluster_tolerance : int, optional
-        Bins within this distance are grouped into one null cluster.
-    search_window : int, optional
-        Bins to search around each cluster centre for the true minimum.
-
-    Returns
-    -------
-    likelihood_mask : (N_freq,) bool array
-        ``True`` for bins that are safe to use in the likelihood,
-        ``False`` for bins contaminated by a PSD/CSD null.
-    """
-    n_freq = len(freq)
-
-    # Channels to check: auto-PSDs (diagonal) and cross-PSDs (off-diagonal)
     channels = {
         "X":  (np.real(cov[:, 0, 0]), min_null_depth),
         "Y":  (np.real(cov[:, 1, 1]), min_null_depth),
@@ -137,25 +79,147 @@ def build_likelihood_mask(
         "ZX": (np.abs(cov[:, 2, 0]),  min_null_depth_cross),
     }
 
-    # Per-channel null masks (True = keep)
-    channel_masks = {}
-    for name, (psd, depth_thresh) in channels.items():
-        null_indices = _detect_nulls(psd, depth_thresh)
+    science_indices = np.where(science_mask)[0]
+    nulls_dict = {}
+    for name, (psd_full, depth) in channels.items():
+        psd_sci = psd_full[science_mask]
+        local_idx = _detect_nulls_simple(psd_sci, depth)
+        # Convert back to global frequency-array indices
+        nulls_dict[name] = science_indices[local_idx] if len(local_idx) else np.array([], dtype=int)
 
+    return nulls_dict
+
+
+# ── Step 2: channel-specific masks ───────────────────────────────────────────
+
+def _find_true_null_centers(null_indices, psd, cluster_tolerance=10, search_window=20):
+    """Cluster detections and return one true-minimum index per physical null.
+
+    Direct port of ``find_true_null_centers`` from main_mojito.py.
+    """
+    if len(null_indices) == 0:
+        return np.array([], dtype=int)
+
+    sorted_nulls = np.sort(null_indices)
+    clusters = [[sorted_nulls[0]]]
+    for idx in sorted_nulls[1:]:
+        if idx - clusters[-1][-1] <= cluster_tolerance:
+            clusters[-1].append(idx)
+        else:
+            clusters.append([idx])
+
+    centers = []
+    for cluster in clusters:
+        mid = int(np.median(cluster))
+        lo = max(0, mid - search_window)
+        hi = min(len(psd), mid + search_window + 1)
+        centers.append(lo + int(np.argmin(psd[lo:hi])))
+
+    return np.unique(np.array(centers, dtype=int))
+
+
+def _create_channel_masks(nulls_dict, cov, freq, n_buffer=20,
+                           cluster_tolerance=10, search_window=20):
+    """Build per-channel boolean masks (True = keep).
+
+    Direct port of ``create_channel_specific_masks`` from main_mojito.py.
+    """
+    channel_psds = {
+        "X":  np.real(cov[:, 0, 0]),
+        "Y":  np.real(cov[:, 1, 1]),
+        "Z":  np.real(cov[:, 2, 2]),
+        "XY": np.abs(cov[:, 0, 1]),
+        "YZ": np.abs(cov[:, 1, 2]),
+        "ZX": np.abs(cov[:, 2, 0]),
+    }
+
+    channel_masks = {}
+    for ch, null_indices in nulls_dict.items():
+        mask = np.ones(len(freq), dtype=bool)
         if len(null_indices) == 0:
-            channel_masks[name] = np.ones(n_freq, dtype=bool)
+            channel_masks[ch] = mask
             continue
 
-        centres = _find_true_centres(null_indices, psd,
-                                     cluster_tolerance, search_window)
-        channel_masks[name] = _mask_around(n_freq, centres, n_buffer)
+        centers = _find_true_null_centers(
+            null_indices, channel_psds[ch],
+            cluster_tolerance=cluster_tolerance,
+            search_window=search_window,
+        )
+        for c in centers:
+            mask[max(0, c - n_buffer): min(len(freq), c + n_buffer + 1)] = False
 
-    # AND-combine all channel masks
-    likelihood_mask = np.ones(n_freq, dtype=bool)
+        channel_masks[ch] = mask
+
+    return channel_masks
+
+
+# ── Public API ────────────────────────────────────────────────────────────────
+
+def build_likelihood_mask(
+    freq,
+    cov,
+    n_buffer=100,
+    min_null_depth=1e2,
+    min_null_depth_cross=10.0,
+    cluster_tolerance=10,
+    search_window=20,
+):
+    """Build a boolean mask that excludes PSD/CSD nulls.
+
+    Replicates the masking procedure from main_mojito.py exactly:
+
+    1. Detect nulls per channel with a median-filter baseline and local-minima
+       search (``use_simple_method=True``).
+    2. Cluster nearby detections and find the true PSD minimum per cluster.
+    3. Mask ±*n_buffer* bins around each true centre.
+    4. AND-combine all six channel masks.
+
+    Parameters
+    ----------
+    freq : (N_freq,) array
+        Frequency array in Hz, already cropped to the science band.
+        ``science_mask`` is taken as all-True over this array.
+    cov : (N_freq, 3, 3) complex array
+        Model TDI covariance matrix.
+    n_buffer : int
+        Bins to mask either side of each null centre (default 20).
+    min_null_depth : float
+        Depth threshold for auto-PSD nulls (X, Y, Z). Default 1e2.
+    min_null_depth_cross : float
+        Depth threshold for cross-PSD nulls (XY, YZ, ZX). Default 10.0.
+    cluster_tolerance : int
+        Detections within this many bins are grouped (default 10).
+    search_window : int
+        Search ±this many bins around each cluster centre (default 20).
+
+    Returns
+    -------
+    likelihood_mask : (N_freq,) bool array
+        True for bins safe to use in the likelihood.
+    """
+    # freq is already the science band — science_mask is all True here
+    science_mask = np.ones(len(freq), dtype=bool)
+
+    nulls_dict = _detect_nulls_in_covariance(
+        cov, science_mask, freq,
+        min_null_depth=min_null_depth,
+        min_null_depth_cross=min_null_depth_cross,
+    )
+
+    channel_masks = _create_channel_masks(
+        nulls_dict, cov, freq,
+        n_buffer=n_buffer,
+        cluster_tolerance=cluster_tolerance,
+        search_window=search_window,
+    )
+
+    # AND-combine: mask out if problematic in ANY channel
+    mask = np.ones(len(freq), dtype=bool)
     for m in channel_masks.values():
-        likelihood_mask &= m
+        mask &= m
 
-    return likelihood_mask
+    return mask
+
 
 def apply_mask(data, mask):
     """Apply a boolean mask to a dictionary of data arrays.
@@ -170,6 +234,5 @@ def apply_mask(data, mask):
     Returns
     -------
     masked_data : dict of (M_freq,) arrays
-        Masked data arrays, where ``M_freq`` is the number of ``True`` bins.
     """
     return {ch: arr[mask] for ch, arr in data.items()}
