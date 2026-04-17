@@ -33,14 +33,17 @@ def processing_config(overrides=None):
     overrides = overrides or {}
 
     downsample_kwargs = {
-        "target_fs": 0.2,  # Hz — target sampling rate
-        "kaiser_window": 31.0,  # Kaiser window beta for anti-aliasing
+        "target_fs": 4.0,  # Hz — native sampling rate of the L1 file (no downsampling)
+        "kaiser_window": 31.0,  # Kaiser window beta (unused at native rate)
     }
 
     filter_kwargs = {
-        "highpass_cutoff": 5e-6,  # Hz — high-pass cutoff
-        "lowpass_cutoff": 0.8 * downsample_kwargs["target_fs"],  # Hz — low-pass cutoff
+        "highpass_cutoff": 5e-6,  # Hz — high-pass only; removes DC drift
         "order": 2,  # Butterworth filter order
+        # No lowpass_cutoff — science-band FFT crop handles frequency restriction.
+        # A low-pass at ~0.16 Hz (even order-2 Butterworth) has a gradual roll-off
+        # that leaks power into the science band [1e-4, 0.1 Hz] and biases the
+        # Whittle likelihood.
     }
 
     trim_kwargs = {
@@ -53,7 +56,9 @@ def processing_config(overrides=None):
 
     window_kwargs = {
         "window": "tukey",  # Window type
-        "alpha": 0.0125,  # Taper fraction
+        "alpha": 0.025,  # Taper fraction — needs to be >= ~0.1 to suppress
+        # spectral leakage into PSD nulls; 0.0125 (near-
+        # rectangular) caused severe leakage across nulls.
     }
 
     channels = ["X", "Y", "Z"]

@@ -172,17 +172,17 @@ class TestLogLikelihood:
         from lisa_noise.likelihood.likelihood import log_likelihood
 
         logl_correct = log_likelihood(
+            {"psd": setup["psd_true"]},
             setup["frequencies"],
             setup["data"],
-            {"psd": setup["psd_true"]},
             setup["model"],
             setup["N"],
             setup["delta_t"],
         )
         logl_wrong = log_likelihood(
+            {"psd": setup["psd_true"] * 10},
             setup["frequencies"],
             setup["data"],
-            {"psd": setup["psd_true"] * 10},
             setup["model"],
             setup["N"],
             setup["delta_t"],
@@ -199,9 +199,9 @@ class TestLogLikelihood:
         cov = _diagonal_cov(setup["psd_true"], N_f)
 
         logl_wrapper = log_likelihood(
+            {"psd": setup["psd_true"]},
             setup["frequencies"],
             setup["data"],
-            {"psd": setup["psd_true"]},
             setup["model"],
             setup["N"],
             setup["delta_t"],
@@ -235,9 +235,11 @@ class TestArrayAgnostic:
         assert np.isfinite(logl)
 
     def test_jax_backend_matches_numpy(self, setup):
+        import jax
         import jax.numpy as jnp
         from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
 
+        jax.config.update("jax_enable_x64", True)
         data_jax = jnp.array(setup["data"])
         cov_jax = jnp.array(setup["cov"])
 
@@ -254,6 +256,7 @@ class TestArrayAgnostic:
         import jax.numpy as jnp
         from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
 
+        jax.config.update("jax_enable_x64", True)
         data_jax = jnp.array(setup["data"])
         cov_jax = jnp.array(setup["cov"])
 

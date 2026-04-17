@@ -116,22 +116,22 @@ class TestTDI2NoiseModel:
         )
 
     def test_output_shape(self, model, x0, science_freq):
-        C = model(x0)
+        C = model(science_freq, x0)
         assert C.shape == (len(science_freq), 3, 3)
 
-    def test_output_hermitian(self, model, x0):
-        C = model(x0)
+    def test_output_hermitian(self, model, x0, science_freq):
+        C = model(science_freq, x0)
         assert np.allclose(C, np.conj(np.transpose(C, (0, 2, 1))), atol=1e-10)
 
-    def test_diagonal_real_positive(self, model, x0):
-        C = model(x0)
+    def test_diagonal_real_positive(self, model, x0, science_freq):
+        C = model(science_freq, x0)
         diag = np.diagonal(C, axis1=1, axis2=2)  # (Nf, 3)
         assert np.allclose(diag.imag, 0, atol=1e-10)
         assert np.all(diag.real > 0)
 
-    def test_larger_params_give_larger_psds(self, model, x0):
-        C_low = model(x0)
-        C_high = model(x0 + 2.0)
+    def test_larger_params_give_larger_psds(self, model, x0, science_freq):
+        C_low = model(science_freq, x0)
+        C_high = model(science_freq, x0 + 2.0)
         diag_low = np.diagonal(C_low, axis1=1, axis2=2).real
         diag_high = np.diagonal(C_high, axis1=1, axis2=2).real
         assert np.all(diag_high > diag_low)
