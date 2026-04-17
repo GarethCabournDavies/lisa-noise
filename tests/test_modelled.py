@@ -6,6 +6,7 @@ from lisa_noise.modelled.knots import build_knots, psds_from_cfg
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
 
+
 @pytest.fixture
 def freq():
     return np.geomspace(1e-5, 1.0, 500)
@@ -29,14 +30,17 @@ def mock_data():
     return {
         "t_tdi": np.array([0.0]),
         "ltt_times": t,
-        "ltts": {key: np.full_like(t, ltt_val) for key in ["12", "23", "31", "13", "32", "21"]},
+        "ltts": {
+            key: np.full_like(t, ltt_val)
+            for key in ["12", "23", "31", "13", "32", "21"]
+        },
     }
 
 
 # ── psds_from_cfg ─────────────────────────────────────────────────────────────
 
-class TestPsdsFromCfg:
 
+class TestPsdsFromCfg:
     def test_output_shapes(self, science_freq):
         S_tma, S_oms = psds_from_cfg(science_freq)
         assert S_tma.shape == science_freq.shape
@@ -55,8 +59,8 @@ class TestPsdsFromCfg:
 
 # ── build_knots ───────────────────────────────────────────────────────────────
 
-class TestBuildKnots:
 
+class TestBuildKnots:
     def test_output_keys(self, knots_dict):
         assert set(knots_dict.keys()) == {"tma", "oms"}
         for key in ("tma", "oms"):
@@ -92,21 +96,24 @@ class TestBuildKnots:
 
 # ── XYZNoiseModel ─────────────────────────────────────────────────────────────
 
-class TestTDI2NoiseModel:
 
+class TestTDI2NoiseModel:
     @pytest.fixture
     def model(self, science_freq, knots_dict, mock_data):
         from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
+
         return TDI2NoiseModel(science_freq, mock_data, knots_dict)
 
     @pytest.fixture
     def x0(self, knots_dict):
         """Initial parameter vector from knot values."""
         tma, oms = knots_dict["tma"], knots_dict["oms"]
-        return np.concatenate([
-            tma["log10_value"][~tma["ghost_mask"]],
-            oms["log10_value"][~oms["ghost_mask"]],
-        ])
+        return np.concatenate(
+            [
+                tma["log10_value"][~tma["ghost_mask"]],
+                oms["log10_value"][~oms["ghost_mask"]],
+            ]
+        )
 
     def test_output_shape(self, model, x0, science_freq):
         C = model(x0)
@@ -121,7 +128,6 @@ class TestTDI2NoiseModel:
         diag = np.diagonal(C, axis1=1, axis2=2)  # (Nf, 3)
         assert np.allclose(diag.imag, 0, atol=1e-10)
         assert np.all(diag.real > 0)
-
 
     def test_larger_params_give_larger_psds(self, model, x0):
         C_low = model(x0)
