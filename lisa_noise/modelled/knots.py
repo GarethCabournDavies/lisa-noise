@@ -58,7 +58,7 @@ def _place_tma_knots(freq_science, S_tma, science_band):
             [f_lo],
             np.logspace(np.log10(f_lo), np.log10(f_turn * 0.3), 3)[1:],
             [f_turn * 0.5, f_turn, f_turn * 2.0],
-            np.logspace(np.log10(f_turn * 3.0), np.log10(f_hi), 2)[:-1],
+            np.logspace(np.log10(f_turn * 3.0), np.log10(f_hi), 3)[:-1],
             [f_hi],
         ]
     )
@@ -82,7 +82,7 @@ def _add_ghosts(knots_science, science_band):
     ghost_mask : (N_knots,) bool — True for ghost knots
     """
     f_lo, f_hi = science_band
-    knots = np.unique(np.concatenate([[f_lo * 0.5], knots_science, [f_hi * 3.0]]))
+    knots = np.unique(np.concatenate([[f_lo * 0.7], knots_science, [f_hi * 1.5]]))
     eps = 1e-10
     ghost_mask = (knots < f_lo * (1 - eps)) | (knots > f_hi * (1 + eps))
     return knots, ghost_mask
