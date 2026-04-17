@@ -22,12 +22,12 @@ import numpy as np
 from scipy.constants import c as SPEED_OF_LIGHT
 from scipy.interpolate import interp1d
 
-_LOG10 = math.log(10.0)  # precomputed scalar, avoids repeated math.log calls
-
 from pytdi.michelson import X2_ETA, Y2_ETA, Z2_ETA
 from segwo.cov import construct_mixing_from_pytdi
 
 from lisa_noise.spline import eval_spline_from_basis, spline_basis
+
+_LOG10 = math.log(10.0)  # precomputed scalar, avoids repeated math.log calls
 
 # Fixed TDI-2 XYZ configuration — segwo link order [12, 23, 31, 13, 32, 21]
 _MEASUREMENTS = ["eta_12", "eta_23", "eta_31", "eta_13", "eta_32", "eta_21"]
@@ -63,7 +63,6 @@ def _interpolate_ltts(data: dict, t0: float) -> np.ndarray:
         ]
     )
     return ltts[np.newaxis, :]  # (1, 6)
-
 
 
 class TDI2NoiseModel:
@@ -118,9 +117,7 @@ class TDI2NoiseModel:
         if t0 is None:
             t0 = float(data["t_tdi"][0])
         ltts = _interpolate_ltts(data, t0)
-        M_np = construct_mixing_from_pytdi(
-            freq, _MEASUREMENTS, _TDI_COMBINATIONS, ltts
-        )
+        M_np = construct_mixing_from_pytdi(freq, _MEASUREMENTS, _TDI_COMBINATIONS, ltts)
         self._M = xp.asarray(M_np[0])  # (Nf, 3, 6)  — kept for reference
 
         # ── Frozen covariance kernels ───────────────────────────────────────────
@@ -155,12 +152,17 @@ class TDI2NoiseModel:
 
         cross_pairs = [(0, 5), (1, 4), (2, 3)]
         cross_sum = np.zeros_like(K_oms_np)
-        for (i_idx, j_idx) in cross_pairs:
-            phi = (np.exp(1j * omega_np * ltts_flat[j_idx])
-                   + np.exp(-1j * omega_np * ltts_flat[i_idx]))
-            O = np.einsum("fa,fb->fab", M_np_0[:, :, i_idx], np.conj(M_np_0[:, :, j_idx]))
-            cross_sum += phi[:, np.newaxis, np.newaxis] * O
-            cross_sum += np.conj(phi[:, np.newaxis, np.newaxis]) * np.conj(O).swapaxes(-1, -2)
+        for i_idx, j_idx in cross_pairs:
+            phi = np.exp(1j * omega_np * ltts_flat[j_idx]) + np.exp(
+                -1j * omega_np * ltts_flat[i_idx]
+            )
+            outer = np.einsum(
+                "fa,fb->fab", M_np_0[:, :, i_idx], np.conj(M_np_0[:, :, j_idx])
+            )
+            cross_sum += phi[:, np.newaxis, np.newaxis] * outer
+            cross_sum += np.conj(phi[:, np.newaxis, np.newaxis]) * np.conj(
+                outer
+            ).swapaxes(-1, -2)
 
         # _oms_kernel = M M†                shape (Nf, 3, 3) complex
         # _tma_kernel = 2 M M† + cross_sum  shape (Nf, 3, 3) complex
@@ -171,7 +173,7 @@ class TDI2NoiseModel:
         #   S_tma_frac = S_tma * _tma_conv   (acceleration → fractional frequency)
         #   S_oms_frac = S_oms * _oms_conv   (displacement → fractional frequency)
         self._tma_conv = xp.asarray(1.0 / (omega_np**2 * SPEED_OF_LIGHT**2))
-        self._oms_conv = xp.asarray((omega_np / SPEED_OF_LIGHT)**2)
+        self._oms_conv = xp.asarray((omega_np / SPEED_OF_LIGHT) ** 2)
 
         # TMA spline basis — scipy at init, stored as xp for MCMC
         tma = knots["tma"]
@@ -223,10 +225,12 @@ class TDI2NoiseModel:
         S_oms = xp.exp(_LOG10 * log10_S_oms)
 
         # Convert to fractional-frequency units (real × real = real)
-        S_tma_frac = S_tma * self._tma_conv   # (Nf,) real
-        S_oms_frac = S_oms * self._oms_conv   # (Nf,) real
+        S_tma_frac = S_tma * self._tma_conv  # (Nf,) real
+        S_oms_frac = S_oms * self._oms_conv  # (Nf,) real
 
         # Two frozen kernels — all geometry precomputed at init.
         #   C[f] = S_tma_frac[f] · K_tma[f] + S_oms_frac[f] · K_oms[f]
-        return (S_tma_frac[:, xp.newaxis, xp.newaxis] * self._tma_kernel
-                + S_oms_frac[:, xp.newaxis, xp.newaxis] * self._oms_kernel)
+        return (
+            S_tma_frac[:, xp.newaxis, xp.newaxis] * self._tma_kernel
+            + S_oms_frac[:, xp.newaxis, xp.newaxis] * self._oms_kernel
+        )

@@ -7,9 +7,9 @@ PSD-null masking for TDI covariance matrices.
                                    true PSD minimum, apply ±n_buffer
 3. combine_channel_masks        — AND all channel masks together
 
-The final mask is a boolean array of length Nf (number of frequency bins in the science band), 
-where True = keep and False = mask out. This mask is used in the log-likelihood function 
-to exclude bins where the model covariance has PSD/CSD nulls that would cause numerical issues.  
+The final mask is a boolean array of length Nf (number of frequency bins in the science band),
+where True = keep and False = mask out. This mask is used in the log-likelihood function
+to exclude bins where the model covariance has PSD/CSD nulls that would cause numerical issues.
 """
 
 import numpy as np
@@ -17,6 +17,7 @@ from scipy.ndimage import median_filter
 
 
 # ── Step 1: null detection ────────────────────────────────────────────────────
+
 
 def _detect_nulls_simple(psd, min_null_depth):
     """Find local minima that are *min_null_depth* × below a median-filter baseline.
@@ -60,16 +61,18 @@ def _detect_nulls_simple(psd, min_null_depth):
             is_min = psd[i] < psd[i - 1]
 
         if is_min:
-            deep_enough = (depth_ratio[i] >= min_null_depth or
-                           depth_local[i] >= min_null_depth)
+            deep_enough = (
+                depth_ratio[i] >= min_null_depth or depth_local[i] >= min_null_depth
+            )
             if deep_enough:
                 valid.append(i)
 
     return np.array(valid, dtype=int)
 
 
-def _detect_nulls_in_covariance(cov, science_mask, freq,
-                                 min_null_depth=1e2, min_null_depth_cross=10.0):
+def _detect_nulls_in_covariance(
+    cov, science_mask, freq, min_null_depth=1e2, min_null_depth_cross=10.0
+):
     """Detect nulls in all six PSD/CSD channels of the covariance matrix.
 
     Applies :func:`_detect_nulls_simple` independently to each channel,
@@ -98,12 +101,12 @@ def _detect_nulls_in_covariance(cov, science_mask, freq,
         at which nulls were detected. Empty channels map to an empty array.
     """
     channels = {
-        "X":  (np.real(cov[:, 0, 0]), min_null_depth),
-        "Y":  (np.real(cov[:, 1, 1]), min_null_depth),
-        "Z":  (np.real(cov[:, 2, 2]), min_null_depth),
-        "XY": (np.abs(cov[:, 0, 1]),  min_null_depth_cross),
-        "YZ": (np.abs(cov[:, 1, 2]),  min_null_depth_cross),
-        "ZX": (np.abs(cov[:, 2, 0]),  min_null_depth_cross),
+        "X": (np.real(cov[:, 0, 0]), min_null_depth),
+        "Y": (np.real(cov[:, 1, 1]), min_null_depth),
+        "Z": (np.real(cov[:, 2, 2]), min_null_depth),
+        "XY": (np.abs(cov[:, 0, 1]), min_null_depth_cross),
+        "YZ": (np.abs(cov[:, 1, 2]), min_null_depth_cross),
+        "ZX": (np.abs(cov[:, 2, 0]), min_null_depth_cross),
     }
 
     science_indices = np.where(science_mask)[0]
@@ -112,12 +115,15 @@ def _detect_nulls_in_covariance(cov, science_mask, freq,
         psd_sci = psd_full[science_mask]
         local_idx = _detect_nulls_simple(psd_sci, depth)
         # Convert back to global frequency-array indices
-        nulls_dict[name] = science_indices[local_idx] if len(local_idx) else np.array([], dtype=int)
+        nulls_dict[name] = (
+            science_indices[local_idx] if len(local_idx) else np.array([], dtype=int)
+        )
 
     return nulls_dict
 
 
 # ── Step 2: channel-specific masks ───────────────────────────────────────────
+
 
 def _find_true_null_centres(null_indices, psd, cluster_tolerance=10, search_window=20):
     """Cluster detections and return one true-minimum index per physical null.
@@ -168,8 +174,9 @@ def _find_true_null_centres(null_indices, psd, cluster_tolerance=10, search_wind
     return np.unique(np.array(centres, dtype=int))
 
 
-def _create_channel_masks(nulls_dict, cov, freq, n_buffer=20,
-                           cluster_tolerance=10, search_window=20):
+def _create_channel_masks(
+    nulls_dict, cov, freq, n_buffer=20, cluster_tolerance=10, search_window=20
+):
     """Build per-channel boolean masks over the full frequency array.
 
     For each channel, clusters the detected null indices via
@@ -200,9 +207,9 @@ def _create_channel_masks(nulls_dict, cov, freq, n_buffer=20,
         "keep this frequency bin" for that channel.
     """
     channel_psds = {
-        "X":  np.real(cov[:, 0, 0]),
-        "Y":  np.real(cov[:, 1, 1]),
-        "Z":  np.real(cov[:, 2, 2]),
+        "X": np.real(cov[:, 0, 0]),
+        "Y": np.real(cov[:, 1, 1]),
+        "Z": np.real(cov[:, 2, 2]),
         "XY": np.abs(cov[:, 0, 1]),
         "YZ": np.abs(cov[:, 1, 2]),
         "ZX": np.abs(cov[:, 2, 0]),
@@ -216,12 +223,13 @@ def _create_channel_masks(nulls_dict, cov, freq, n_buffer=20,
             continue
 
         centres = _find_true_null_centres(
-            null_indices, channel_psds[ch],
+            null_indices,
+            channel_psds[ch],
             cluster_tolerance=cluster_tolerance,
             search_window=search_window,
         )
         for c in centres:
-            mask[max(0, c - n_buffer): min(len(freq), c + n_buffer + 1)] = False
+            mask[max(0, c - n_buffer) : min(len(freq), c + n_buffer + 1)] = False
 
         channel_masks[ch] = mask
 
@@ -275,13 +283,17 @@ def build_likelihood_mask(
     science_mask = np.ones(len(freq), dtype=bool)
 
     nulls_dict = _detect_nulls_in_covariance(
-        cov, science_mask, freq,
+        cov,
+        science_mask,
+        freq,
         min_null_depth=min_null_depth,
         min_null_depth_cross=min_null_depth_cross,
     )
 
     channel_masks = _create_channel_masks(
-        nulls_dict, cov, freq,
+        nulls_dict,
+        cov,
+        freq,
         n_buffer=n_buffer,
         cluster_tolerance=cluster_tolerance,
         search_window=search_window,
@@ -293,7 +305,6 @@ def build_likelihood_mask(
         mask &= m
 
     return mask
-
 
 
 def apply_mask(data, mask):

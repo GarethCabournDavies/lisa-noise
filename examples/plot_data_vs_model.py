@@ -23,7 +23,9 @@ from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask
 
 # ── Config ───────────────────────────────────────────────────────────────────
-DATA_FILE = "../mojito_data/noise_data/NOISE_731d_0.25s_L1_source0_0_20251206T220508924302Z.h5"
+DATA_FILE = (
+    "../mojito_data/noise_data/NOISE_731d_0.25s_L1_source0_0_20251206T220508924302Z.h5"
+)
 SCIENCE_BAND = (1e-4, 1e-1)
 LOAD_DAYS = None  # short load for speed
 
@@ -59,10 +61,12 @@ freq_sci = freq[science_mask]
 # ── Seed params and likelihood mask ─────────────────────────────────────────
 knots = build_knots(freq_sci)
 tma, oms = knots["tma"], knots["oms"]
-x0 = np.concatenate([
-    tma["log10_value"][~tma["ghost_mask"]],
-    oms["log10_value"][~oms["ghost_mask"]],
-])
+x0 = np.concatenate(
+    [
+        tma["log10_value"][~tma["ghost_mask"]],
+        oms["log10_value"][~oms["ghost_mask"]],
+    ]
+)
 
 # Build a throwaway model just to get the initial covariance for the mask
 noise_model_t0 = TDI2NoiseModel(freq_sci, data, knots, t0=t0_seg)
@@ -78,14 +82,16 @@ print(f"Likelihood mask: {n_masked} / {len(freq_sci)} bins kept")
 #   A = (Z - X) / sqrt(2)
 #   E = (X - 2Y + Z) / sqrt(6)
 #   T = (X + Y + Z) / sqrt(3)
-U_aet = np.array([
-    [-1 / np.sqrt(2),  0,              1 / np.sqrt(2)],
-    [ 1 / np.sqrt(6), -2 / np.sqrt(6), 1 / np.sqrt(6)],
-    [ 1 / np.sqrt(3),  1 / np.sqrt(3), 1 / np.sqrt(3)],
-])  # shape (3, 3)
+U_aet = np.array(
+    [
+        [-1 / np.sqrt(2), 0, 1 / np.sqrt(2)],
+        [1 / np.sqrt(6), -2 / np.sqrt(6), 1 / np.sqrt(6)],
+        [1 / np.sqrt(3), 1 / np.sqrt(3), 1 / np.sqrt(3)],
+    ]
+)  # shape (3, 3)
 
-C = noise_model_t0(x0)                   # reuse already-built model, (Nf, 3, 3)
-C_aet = U_aet @ C @ U_aet.T             # broadcast over frequency axis
+C = noise_model_t0(x0)  # reuse already-built model, (Nf, 3, 3)
+C_aet = U_aet @ C @ U_aet.T  # broadcast over frequency axis
 model_psd = {
     "X": np.real(C[:, 0, 0]),
     "Y": np.real(C[:, 1, 1]),
@@ -121,12 +127,17 @@ def _plot_channel(ax, ch):
     ax.loglog(
         freq_sci,
         psd_data[ch][science_mask],
-        color="0.6", lw=0.5, alpha=0.6, label="data periodogram",
+        color="0.6",
+        lw=0.5,
+        alpha=0.6,
+        label="data periodogram",
     )
     ax.loglog(
         freq_sci,
         model_psd[ch],
-        color="tab:blue", lw=1.8, label=f"model (t0 = seg start)",
+        color="tab:blue",
+        lw=1.8,
+        label="model (t0 = seg start)",
     )
     # Shade masked null regions and annotate bin count
     # get_xaxis_transform(): x in data coords, y in axes fraction (0=bottom)
@@ -135,9 +146,15 @@ def _plot_channel(ax, ch):
         ax.axvspan(freq_sci[lo], freq_sci[hi], color="red", alpha=0.25, lw=0)
         f_centre = np.sqrt(freq_sci[lo] * freq_sci[hi])
         ax.text(
-            f_centre, 0.02, str(n_bins),
-            transform=trans, color="red", fontsize=6,
-            ha="center", va="bottom", clip_on=True,
+            f_centre,
+            0.02,
+            str(n_bins),
+            transform=trans,
+            color="red",
+            fontsize=6,
+            ha="center",
+            va="bottom",
+            clip_on=True,
         )
     ax.set_ylabel(f"TDI-{ch} PSD [Hz$^{{-1}}$]", fontsize=10)
     ax.grid(True, alpha=0.3, which="both")
