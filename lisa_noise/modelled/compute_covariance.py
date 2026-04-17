@@ -183,11 +183,15 @@ class TDI2NoiseModel:
             B_oms[:, oms["ghost_mask"]] @ oms["log10_value"][oms["ghost_mask"]]
         )
 
-    def __call__(self, params: Any) -> Any:
+    def __call__(self, freq_array: Any, params: Any) -> Any:
         """Compute the XYZ noise covariance matrix.
 
         Parameters
         ----------
+        freq_array : ignored
+            Accepted for compatibility with the ``model(freq_array, parameters)``
+            interface expected by :func:`~lisa_noise.likelihood.log_likelihood`.
+            The frequency grid is fixed at construction time and not re-evaluated.
         params : (n_free_tma + n_free_oms,) array
             log10 PSD values at the free (non-ghost) TMA knots, then OMS knots.
 
