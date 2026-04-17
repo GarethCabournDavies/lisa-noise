@@ -12,10 +12,8 @@ def _inverse_and_logdet_3x3(cov: Array, xp: Any = np) -> tuple[Array, Array]:
     Computes the adjugate once and reuses it for both the determinant and
     the inverse, avoiding two separate LU decompositions.
 
-    For numpy the result is laid out as a single (N_f, 3, 3) stack via a
-    (9, N_f) intermediate — one allocation vs the original three inner stacks.
-    For other backends (JAX) the same xp.stack path is used so JIT can
-    optimise memory layout.
+    Result is built via a (9, N_f) intermediate stack, reshaped to (3, 3, N_f)
+    and transposed to (N_f, 3, 3) — one allocation regardless of backend.
 
     Parameters
     ----------
@@ -43,55 +41,25 @@ def _inverse_and_logdet_3x3(cov: Array, xp: Any = np) -> tuple[Array, Array]:
     adj22 = C00 * C11 - C01 * xp.conj(C01)
 
     det = xp.real(C00 * adj00 + C01 * xp.conj(adj01) + C02 * xp.conj(adj02))
-    # Singular matrices (det=0) produce inf/nan here; the caller handles them
-    # via a fallback, so suppress the intermediate numpy warnings.
-    with np.errstate(divide="ignore", invalid="ignore"):
-        log_det = xp.log(det)
-        inv_det = 1.0 / det
+    # Singular matrices (det=0) produce inf/nan in log and reciprocal;
+    # the caller handles them via a fallback value.
+    log_det = xp.log(det)
+    inv_det = 1.0 / det
 
-        if xp is np:
-            # Fast numpy path: stack all 9 scaled elements into (9, N_f), reshape
-            # to (3, 3, N_f), then transpose to contiguous (N_f, 3, 3).
-            # One allocation for the stack + one for ascontiguousarray vs the
-            # original three inner stacks plus one outer stack.
-            ca01 = np.conj(adj01)
-            ca02 = np.conj(adj02)
-            ca12 = np.conj(adj12)
-            flat = np.stack(
-                [
-                    adj00 * inv_det,
-                    adj01 * inv_det,
-                    adj02 * inv_det,
-                    ca01 * inv_det,
-                    adj11 * inv_det,
-                    adj12 * inv_det,
-                    ca02 * inv_det,
-                    ca12 * inv_det,
-                    adj22 * inv_det,
-                ]
-            )  # (9, N_f)
-            inv = np.ascontiguousarray(flat.reshape(3, 3, -1).transpose(2, 0, 1))
-        else:
-            # Generic xp path (JAX, etc.) — let the JIT handle layout.
-            inv = xp.stack(
-                [
-                    xp.stack(
-                        [adj00 * inv_det, adj01 * inv_det, adj02 * inv_det], axis=-1
-                    ),
-                    xp.stack(
-                        [xp.conj(adj01) * inv_det, adj11 * inv_det, adj12 * inv_det],
-                        axis=-1,
-                    ),
-                    xp.stack(
-                        [
-                            xp.conj(adj02) * inv_det,
-                            xp.conj(adj12) * inv_det,
-                            adj22 * inv_det,
-                        ],
-                        axis=-1,
-                    ),
-                ],
-                axis=-2,
-            )
+    ca01 = xp.conj(adj01)
+    ca02 = xp.conj(adj02)
+    ca12 = xp.conj(adj12)
+    # Stack adjugate elements into (9, N_f), multiply by inv_det in one broadcast
+    # pass, then reshape to (N_f, 3, 3). .copy() restores C-contiguity lost by
+    # transpose, matching the memory layout needed for downstream einsum.
+    inv = (
+        (
+            xp.stack([adj00, adj01, adj02, ca01, adj11, adj12, ca02, ca12, adj22])
+            * inv_det
+        )
+        .reshape(3, 3, -1)
+        .transpose(2, 0, 1)
+        .copy()
+    )  # (N_f, 3, 3)
 
     return inv, log_det

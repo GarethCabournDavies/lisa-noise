@@ -108,6 +108,7 @@ class TestLogLikelihoodFromCov:
         assert logl_masked != logl_full
         assert np.isfinite(logl_masked)
 
+    @pytest.mark.filterwarnings("ignore::RuntimeWarning")
     def test_singular_cov_returns_fallback(self, setup):
         from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
 
