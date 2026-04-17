@@ -1,7 +1,5 @@
-"""PSD-null masking for TDI covariance matrices.
-
-Ported directly from the procedure used in main_mojito.py
-(NoiseEstimation/psd_null_detection.py), which is:
+"""
+PSD-null masking for TDI covariance matrices.
 
 1. detect_nulls_in_covariance  — median-filter baseline + local-minima search
                                   per channel (X, Y, Z, XY, YZ, ZX)
@@ -9,12 +7,9 @@ Ported directly from the procedure used in main_mojito.py
                                    true PSD minimum, apply ±n_buffer
 3. combine_channel_masks        — AND all channel masks together
 
-Default parameters match main_mojito.py exactly:
-    MIN_NULL_DEPTH       = 1e2
-    MIN_NULL_DEPTH_CROSS = 10.0
-    N_BUFFER             = 20
-    cluster_tolerance    = 10
-    search_window        = 20
+The final mask is a boolean array of length Nf (number of frequency bins in the science band), 
+where True = keep and False = mask out. This mask is used in the log-likelihood function 
+to exclude bins where the model covariance has PSD/CSD nulls that would cause numerical issues.  
 """
 
 import numpy as np
