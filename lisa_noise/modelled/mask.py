@@ -11,6 +11,7 @@ from scipy.ndimage import median_filter
 
 # ── internal helpers ─────────────────────────────────────────────────────────
 
+
 def _detect_nulls(psd, min_null_depth, smooth_size=21):
     """Find indices of local minima that are *min_null_depth* × below the
     median-filtered baseline.
@@ -86,6 +87,7 @@ def _mask_around(n_freq, centres, n_buffer):
 
 # ── public API ───────────────────────────────────────────────────────────────
 
+
 def build_likelihood_mask(
     freq,
     cov,
@@ -129,12 +131,12 @@ def build_likelihood_mask(
 
     # Channels to check: auto-PSDs (diagonal) and cross-PSDs (off-diagonal)
     channels = {
-        "X":  (np.real(cov[:, 0, 0]), min_null_depth),
-        "Y":  (np.real(cov[:, 1, 1]), min_null_depth),
-        "Z":  (np.real(cov[:, 2, 2]), min_null_depth),
-        "XY": (np.abs(cov[:, 0, 1]),  min_null_depth_cross),
-        "YZ": (np.abs(cov[:, 1, 2]),  min_null_depth_cross),
-        "ZX": (np.abs(cov[:, 2, 0]),  min_null_depth_cross),
+        "X": (np.real(cov[:, 0, 0]), min_null_depth),
+        "Y": (np.real(cov[:, 1, 1]), min_null_depth),
+        "Z": (np.real(cov[:, 2, 2]), min_null_depth),
+        "XY": (np.abs(cov[:, 0, 1]), min_null_depth_cross),
+        "YZ": (np.abs(cov[:, 1, 2]), min_null_depth_cross),
+        "ZX": (np.abs(cov[:, 2, 0]), min_null_depth_cross),
     }
 
     # Per-channel null masks (True = keep)
@@ -146,8 +148,9 @@ def build_likelihood_mask(
             channel_masks[name] = np.ones(n_freq, dtype=bool)
             continue
 
-        centres = _find_true_centres(null_indices, psd,
-                                     cluster_tolerance, search_window)
+        centres = _find_true_centres(
+            null_indices, psd, cluster_tolerance, search_window
+        )
         channel_masks[name] = _mask_around(n_freq, centres, n_buffer)
 
     # AND-combine all channel masks
@@ -156,6 +159,7 @@ def build_likelihood_mask(
         likelihood_mask &= m
 
     return likelihood_mask
+
 
 def apply_mask(data, mask):
     """Apply a boolean mask to a dictionary of data arrays.

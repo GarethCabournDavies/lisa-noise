@@ -5,6 +5,7 @@ import numpy as np
 # Array-agnostic type alias
 Array = Any
 
+
 def _inverse_and_logdet_3x3(cov: Array, xp: Any = np) -> tuple[Array, Array]:
     """Analytic inverse and log-determinant of a batch of 3x3 Hermitian matrices.
 
@@ -40,10 +41,18 @@ def _inverse_and_logdet_3x3(cov: Array, xp: Any = np) -> tuple[Array, Array]:
     log_det = xp.log(det)
     inv_det = 1.0 / det
 
-    inv = xp.stack([
-        xp.stack([adj00 * inv_det, adj01 * inv_det, adj02 * inv_det], axis=-1),
-        xp.stack([xp.conj(adj01) * inv_det, adj11 * inv_det, adj12 * inv_det], axis=-1),
-        xp.stack([xp.conj(adj02) * inv_det, xp.conj(adj12) * inv_det, adj22 * inv_det], axis=-1),
-    ], axis=-2)
+    inv = xp.stack(
+        [
+            xp.stack([adj00 * inv_det, adj01 * inv_det, adj02 * inv_det], axis=-1),
+            xp.stack(
+                [xp.conj(adj01) * inv_det, adj11 * inv_det, adj12 * inv_det], axis=-1
+            ),
+            xp.stack(
+                [xp.conj(adj02) * inv_det, xp.conj(adj12) * inv_det, adj22 * inv_det],
+                axis=-1,
+            ),
+        ],
+        axis=-2,
+    )
 
     return inv, log_det

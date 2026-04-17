@@ -42,11 +42,18 @@ def _interpolate_ltts(data: dict, t0: float) -> np.ndarray:
         Light travel times in segwo link order [12, 23, 31, 13, 32, 21].
     """
     ltt_times = data["ltt_times"]
-    ltts = np.array([
-        interp1d(ltt_times, data["ltts"][key], kind="linear",
-                 bounds_error=False, fill_value="extrapolate")(t0)
-        for key in ["12", "23", "31", "13", "32", "21"]
-    ])
+    ltts = np.array(
+        [
+            interp1d(
+                ltt_times,
+                data["ltts"][key],
+                kind="linear",
+                bounds_error=False,
+                fill_value="extrapolate",
+            )(t0)
+            for key in ["12", "23", "31", "13", "32", "21"]
+        ]
+    )
     return ltts[np.newaxis, :]  # (1, 6)
 
 
@@ -71,7 +78,7 @@ def _eta_psd(freq, S_tma, S_oms):
         Single-link eta PSD, 1/Hz.
     """
     two_pi_f = 2 * np.pi * freq
-    S_x_tm = S_tma / two_pi_f ** 4          # acceleration → displacement
+    S_x_tm = S_tma / two_pi_f**4  # acceleration → displacement
     return (S_x_tm + S_oms) * (two_pi_f / SPEED_OF_LIGHT) ** 2
 
 
@@ -124,9 +131,7 @@ class TDI2NoiseModel:
         if t0 is None:
             t0 = float(data["t_tdi"][0])
         ltts = _interpolate_ltts(data, t0)
-        M_np = construct_mixing_from_pytdi(
-            freq, _MEASUREMENTS, _TDI_COMBINATIONS, ltts
-        )
+        M_np = construct_mixing_from_pytdi(freq, _MEASUREMENTS, _TDI_COMBINATIONS, ltts)
         self._M = xp.asarray(M_np[0])  # (Nf, 3, 6)
 
         # TMA spline basis — scipy at init, stored as xp for MCMC
@@ -163,11 +168,15 @@ class TDI2NoiseModel:
         xp = self._xp
         n = self._n_free_tma
 
-        log10_S_tma = eval_spline_from_basis(self._B_free_tma, self._b_ghost_tma, params[:n])
-        log10_S_oms = eval_spline_from_basis(self._B_free_oms, self._b_ghost_oms, params[n:])
+        log10_S_tma = eval_spline_from_basis(
+            self._B_free_tma, self._b_ghost_tma, params[:n]
+        )
+        log10_S_oms = eval_spline_from_basis(
+            self._B_free_oms, self._b_ghost_oms, params[n:]
+        )
 
-        S_tma = 10.0 ** log10_S_tma
-        S_oms = 10.0 ** log10_S_oms
+        S_tma = 10.0**log10_S_tma
+        S_oms = 10.0**log10_S_oms
 
         # Per-link eta PSD, same for all 6 links (equal noise assumption)
         S_eta = _eta_psd(self._freq, S_tma, S_oms)  # (Nf,)

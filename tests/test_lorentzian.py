@@ -4,7 +4,7 @@ from lisa_noise.unmodelled.lorentzian import (
     _gamma,
     _lorentzian_shape,
     _lorentzian_derivative,
-    inverse_lorentzian
+    inverse_lorentzian,
 )
 
 
@@ -35,6 +35,5 @@ def test_inverse_lorentzian():
     x = np.array([10.0])
     expected = np.array([2.0])
     np.testing.assert_array_almost_equal(
-        inverse_lorentzian(x, 10.0, 2.0, 2.0, 10.0), 
-        expected
+        inverse_lorentzian(x, 10.0, 2.0, 2.0, 10.0), expected
     )

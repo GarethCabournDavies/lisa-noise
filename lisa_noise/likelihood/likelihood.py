@@ -3,8 +3,10 @@ from __future__ import annotations
 from typing import Any, Callable, Optional
 import numpy as np
 from lisa_noise.linalg import _inverse_and_logdet_3x3
+
 # Array-agnostic type alias
 Array = Any
+
 
 def log_likelihood(
     frequency_array: Array,
@@ -77,7 +79,7 @@ def _log_likelihood_from_cov(
     Array
         Scalar log-likelihood value. Returns -1e300 if NaN or Inf.
     """
-    cov_norm = cov / delta_t              # effective DFT covariance
+    cov_norm = cov / delta_t  # effective DFT covariance
 
     if mask is not None:
         # Substitute excluded bins with identity cov and zero data so masked bins
@@ -88,9 +90,7 @@ def _log_likelihood_from_cov(
 
     inv_cov, log_det = _inverse_and_logdet_3x3(cov_norm, xp)
 
-    quad = xp.einsum(
-        'fi,fij,fj->f', xp.conj(data), inv_cov, data
-    )  # (N_f,)
+    quad = xp.einsum("fi,fij,fj->f", xp.conj(data), inv_cov, data)  # (N_f,)
 
     # Sum over all bins treating each as a full complex bin
     logl = -xp.sum(log_det) - (2.0 / N) * xp.real(xp.sum(quad))
@@ -98,4 +98,3 @@ def _log_likelihood_from_cov(
     fallback = xp.asarray(-1e300, dtype=xp.asarray(logl).dtype)
     logl = xp.where(xp.isnan(logl) | xp.isinf(logl), fallback, logl)
     return xp.real(logl)
-
