@@ -77,8 +77,24 @@ print(f"freq (science):  {len(freq_sci)} bins")
 print(f"freq (masked):   {n_masked} bins  ({len(freq_sci) - n_masked} excluded)")
 
 
+# ── Log-likelihood for eryn ─────────────────────────────────────────────────
+# Fixed objects are set as globals before the pool is forked so that worker
+# processes inherit them directly without pickling.  Only the small parameter
+# array is pickled per task.
+_FREQ_SCI = freq_sci
+_DATA_ARR = data_arr
+_NOISE_MODEL = noise_model
+_N = N
+_DELTA_T = delta_t
+_LIKELIHOOD_MASK = likelihood_mask
+
+
+def log_like(params):
+    return log_likelihood(params, _FREQ_SCI, _DATA_ARR, _NOISE_MODEL, _N, _DELTA_T, mask=_LIKELIHOOD_MASK)
+
+
 # ── Sanity check at initial parameters ──────────────────────────────────────
-ll_init = log_likelihood(x0, freq_sci, data_arr, noise_model, N, delta_t, mask=likelihood_mask)
+ll_init = log_like(x0)
 print(f"Log-likelihood at x0: {ll_init:.4f}")
 
 
@@ -107,10 +123,9 @@ pool = get_context("fork").Pool(cpu_count())
 ensemble = EnsembleSampler(
     NWALKERS,
     ndim,
-    log_likelihood,
+    log_like,
     priors,
-    args=[freq_sci, data_arr, noise_model, N, delta_t],
-    kwargs={"mask": likelihood_mask},
+    args=[],
     pool=pool,
     backend=backend,
     tempering_kwargs=dict(ntemps=NTEMPS),
