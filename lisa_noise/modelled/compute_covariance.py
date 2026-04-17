@@ -3,18 +3,26 @@
 """
 TDI-2 XYZ noise covariance model.
 
-``XYZNoiseModel`` precomputes the TDI mixing matrix and spline basis matrices
-once at init. ``__call__(params)`` performs only matmuls and elementwise ops —
-compatible with numpy and JAX jit.
+``TDI2NoiseModel`` precomputes all geometry (mixing matrix, phase factors,
+outer products) once at init so that ``__call__(params)`` reduces to two
+elementwise broadcasts:
+
+    C[f] = S_tma_frac[f] * _tma_kernel[f] + S_oms_frac[f] * _oms_kernel[f]
+
+where both kernels are frozen (Nf, 3, 3) complex arrays that do not change
+during MCMC.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
 from scipy.constants import c as SPEED_OF_LIGHT
 from scipy.interpolate import interp1d
+
+_LOG10 = math.log(10.0)  # precomputed scalar, avoids repeated math.log calls
 
 from pytdi.michelson import X2_ETA, Y2_ETA, Z2_ETA
 from segwo.cov import construct_mixing_from_pytdi
@@ -50,30 +58,6 @@ def _interpolate_ltts(data: dict, t0: float) -> np.ndarray:
     return ltts[np.newaxis, :]  # (1, 6)
 
 
-def _eta_psd(freq, S_tma, S_oms):
-    """Convert TMA and OMS PSDs to per-link eta fractional-frequency PSD.
-
-    Both noise sources enter η_ij as equivalent displacement. The Doppler
-    conversion ``(2πf/c)²`` maps total displacement PSD to fractional-frequency
-    units.
-
-    Parameters
-    ----------
-    freq : (Nf,) array
-    S_tma : (Nf,) array
-        Test-mass acceleration PSD, m²/s⁴/Hz.
-    S_oms : (Nf,) array
-        OMS displacement PSD, m²/Hz.
-
-    Returns
-    -------
-    S_eta : (Nf,) array
-        Single-link eta PSD, 1/Hz.
-    """
-    two_pi_f = 2 * np.pi * freq
-    S_x_tm = S_tma / two_pi_f ** 4          # acceleration → displacement
-    return (S_x_tm + S_oms) * (two_pi_f / SPEED_OF_LIGHT) ** 2
-
 
 class TDI2NoiseModel:
     """TDI-2 XYZ noise covariance model, array-backend agnostic.
@@ -82,11 +66,14 @@ class TDI2NoiseModel:
 
     - Light travel times interpolated from ``data`` at epoch ``t0``
     - TDI mixing matrix ``M`` via segwo, shape ``(Nf, 3, 6)``
+    - Frozen covariance kernels ``_tma_kernel`` and ``_oms_kernel``,
+      shape ``(Nf, 3, 3)``, that encode all geometry including TMA
+      cross-correlations between opposite arms
     - Spline basis matrices ``B_free`` and fixed ghost offsets ``b_ghost``
       for both TMA and OMS
 
-    ``__call__(params)`` is a pure sequence of matmuls and elementwise ops,
-    compatible with numpy and JAX jit.
+    ``__call__(params)`` performs two elementwise broadcasts and a matmul
+    for the spline — compatible with numpy and JAX jit.
 
     Parameters
     ----------
@@ -127,7 +114,57 @@ class TDI2NoiseModel:
         M_np = construct_mixing_from_pytdi(
             freq, _MEASUREMENTS, _TDI_COMBINATIONS, ltts
         )
-        self._M = xp.asarray(M_np[0])  # (Nf, 3, 6)
+        self._M = xp.asarray(M_np[0])  # (Nf, 3, 6)  — kept for reference
+
+        # ── Frozen covariance kernels ───────────────────────────────────────────
+        #
+        # The full link-level covariance Σ_eta has a fixed structure:
+        #
+        #   Σ_eta[ij, ij] = 2·S_tma_frac + S_oms_frac          (diagonal, same for all 6)
+        #   Σ_eta[ij, ji] = S_tma_frac · φ_ij(f)               (opposite-arm pairs)
+        #
+        # where φ_ij(f) = exp(iωL_ji) + exp(-iωL_ij) depends only on the frozen LTTs.
+        #
+        # Projecting through the mixing matrix C = M Σ_eta M† gives:
+        #
+        #   C[f] = S_tma_frac[f] · K_tma[f]  +  S_oms_frac[f] · K_oms[f]
+        #
+        # where:
+        #   K_oms[f]  = M[f] M†[f]                                      (Nf, 3, 3)
+        #   K_tma[f]  = 2·K_oms[f] + Σ_p (φ_p[f]·O_p[f] + c.c.)       (Nf, 3, 3)
+        #   O_p[f,a,b] = M[f,a,i_p] · M*[f,b,j_p]
+        #
+        # Both kernels are computed once at init; __call__ reduces to two
+        # elementwise broadcasts (real × complex).
+        #
+        # Link order: [eta_12(0), eta_23(1), eta_31(2), eta_13(3), eta_32(4), eta_21(5)]
+        # Opposite-arm pairs (i_idx, j_idx):
+        #   eta_12(0) ↔ eta_21(5),  eta_23(1) ↔ eta_32(4),  eta_31(2) ↔ eta_13(3)
+        ltts_flat = ltts[0]  # (6,)
+        omega_np = 2 * np.pi * freq  # (Nf,)
+        M_np_0 = M_np[0]  # (Nf, 3, 6)
+
+        K_oms_np = np.einsum("fij,fkj->fik", M_np_0, np.conj(M_np_0))  # (Nf, 3, 3)
+
+        cross_pairs = [(0, 5), (1, 4), (2, 3)]
+        cross_sum = np.zeros_like(K_oms_np)
+        for (i_idx, j_idx) in cross_pairs:
+            phi = (np.exp(1j * omega_np * ltts_flat[j_idx])
+                   + np.exp(-1j * omega_np * ltts_flat[i_idx]))
+            O = np.einsum("fa,fb->fab", M_np_0[:, :, i_idx], np.conj(M_np_0[:, :, j_idx]))
+            cross_sum += phi[:, np.newaxis, np.newaxis] * O
+            cross_sum += np.conj(phi[:, np.newaxis, np.newaxis]) * np.conj(O).swapaxes(-1, -2)
+
+        # _oms_kernel = M M†                shape (Nf, 3, 3) complex
+        # _tma_kernel = 2 M M† + cross_sum  shape (Nf, 3, 3) complex
+        self._oms_kernel = xp.asarray(K_oms_np)
+        self._tma_kernel = xp.asarray(2.0 * K_oms_np + cross_sum)
+
+        # Frequency-conversion scalars (fixed for entire run).
+        #   S_tma_frac = S_tma * _tma_conv   (acceleration → fractional frequency)
+        #   S_oms_frac = S_oms * _oms_conv   (displacement → fractional frequency)
+        self._tma_conv = xp.asarray(1.0 / (omega_np**2 * SPEED_OF_LIGHT**2))
+        self._oms_conv = xp.asarray((omega_np / SPEED_OF_LIGHT)**2)
 
         # TMA spline basis — scipy at init, stored as xp for MCMC
         tma = knots["tma"]
@@ -166,12 +203,15 @@ class TDI2NoiseModel:
         log10_S_tma = eval_spline_from_basis(self._B_free_tma, self._b_ghost_tma, params[:n])
         log10_S_oms = eval_spline_from_basis(self._B_free_oms, self._b_ghost_oms, params[n:])
 
-        S_tma = 10.0 ** log10_S_tma
-        S_oms = 10.0 ** log10_S_oms
+        # exp(ln10 * x) uses the vectorised exp kernel; faster than 10**x
+        S_tma = xp.exp(_LOG10 * log10_S_tma)
+        S_oms = xp.exp(_LOG10 * log10_S_oms)
 
-        # Per-link eta PSD, same for all 6 links (equal noise assumption)
-        S_eta = _eta_psd(self._freq, S_tma, S_oms)  # (Nf,)
-        link_psds = xp.stack([S_eta] * 6, axis=-1)  # (Nf, 6)
+        # Convert to fractional-frequency units (real × real = real)
+        S_tma_frac = S_tma * self._tma_conv   # (Nf,) real
+        S_oms_frac = S_oms * self._oms_conv   # (Nf,) real
 
-        # Project through mixing matrix: C = M diag(link_psds) M†
-        return xp.einsum("fij,fj,fkj->fik", self._M, link_psds, xp.conj(self._M))
+        # Two frozen kernels — all geometry precomputed at init.
+        #   C[f] = S_tma_frac[f] · K_tma[f] + S_oms_frac[f] · K_oms[f]
+        return (S_tma_frac[:, xp.newaxis, xp.newaxis] * self._tma_kernel
+                + S_oms_frac[:, xp.newaxis, xp.newaxis] * self._oms_kernel)
