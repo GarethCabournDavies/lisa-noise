@@ -24,11 +24,8 @@ jobs:
           enable-cache: true
           python-version: "3.12"
 
-      - name: Install dev dependencies
-        run: uv sync --extra dev
-
       - name: Run pre-commit hooks
-        run: uv run pre-commit run --all-files
+        run: make lint
 
   test:
     runs-on: ubuntu-latest
@@ -45,14 +42,11 @@ jobs:
         enable-cache: true
         python-version: ${{ matrix.python-version }}
 
-    - name: Install package
-      run: uv sync --extra test
-
     - name: Run tests
-      run: uv run python -m pytest --pyargs tests --cov=lisa_noise --cov-report xml --cov-report term:skip-covered --junitxml=pytest.xml
+      run: make test
 
     - name: Coverage report
-      run: |                                                                                                           
+      run: |
         uv run python -m coverage report --show-missing
         uv run python -m coverage xml -o coverage.xml
 
@@ -81,11 +75,8 @@ jobs:
       with:
         name: coverage
 
-    - name: Install package
-      run: uv sync --extra docs
-
     - name: Build docs
-      run: uv run make -C docs html
+      run: make docs
 
     - name: Generate coverage badge
       run: |

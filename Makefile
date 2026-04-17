@@ -9,6 +9,7 @@ test:
 	uv run pytest
 
 lint:
+	uv sync --extra dev
 	uv run pre-commit run --all-files
 
 docs:
