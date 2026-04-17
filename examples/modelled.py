@@ -21,8 +21,8 @@ from lisa_noise.likelihood.likelihood import log_likelihood
 
 # ── Configuration ───────────────────────────────────────────────────────────
 SCIENCE_BAND = (1e-4, 1e-1)
-PRIOR_WIDTH = 4.0           # log10 half-width for uniform priors
-NWALKERS = 40        # walkers = nwalkers_per_dim * ndim
+PRIOR_WIDTH = 4.0  # log10 half-width for uniform priors
+NWALKERS = 40  # walkers = nwalkers_per_dim * ndim
 NTEMPS = 3
 NSTEPS = 6000
 SEED = 42
@@ -76,6 +76,8 @@ C_init = noise_model(freq_sci, x0)
 likelihood_mask = build_likelihood_mask(freq_sci, C_init)
 
 n_masked = int(likelihood_mask.sum())
+ndim = len(x0)
+n_free_tma = int((~tma["ghost_mask"]).sum())
 print(f"n_free params:   {ndim} ({n_free_tma} TMA + {ndim - n_free_tma} OMS)")
 print(f"freq (science):  {len(freq_sci)} bins")
 print(f"freq (masked):   {n_masked} bins  ({len(freq_sci) - n_masked} excluded)")
@@ -94,7 +96,9 @@ _LIKELIHOOD_MASK = likelihood_mask
 
 
 def log_like(params):
-    return log_likelihood(params, _FREQ_SCI, _DATA_ARR, _NOISE_MODEL, _N, _DELTA_T, mask=_LIKELIHOOD_MASK)
+    return log_likelihood(
+        params, _FREQ_SCI, _DATA_ARR, _NOISE_MODEL, _N, _DELTA_T, mask=_LIKELIHOOD_MASK
+    )
 
 
 # ── Sanity check at initial parameters ──────────────────────────────────────
