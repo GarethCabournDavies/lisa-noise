@@ -17,7 +17,7 @@ from lisa_noise.modelled.config import processing_config
 from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
 from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask
-from lisa_noise.likelihood.likelihood import _log_likelihood_from_cov
+from lisa_noise.likelihood.likelihood import log_likelihood
 
 # ── Configuration ───────────────────────────────────────────────────────────
 SCIENCE_BAND = (1e-4, 1e-1)
@@ -26,7 +26,8 @@ NWALKERS = 40        # walkers = nwalkers_per_dim * ndim
 NTEMPS = 3
 NSTEPS = 6000
 SEED = 42
-OUTPUT_FILE = "test.h5"
+OUTPUT_FILE = "new_test.h5"
+
 OVERWRITE = True  # True: delete existing backend and restart; False: resume if possible
 
 # ── Load and process data ───────────────────────────────────────────────────
@@ -67,7 +68,7 @@ n_free_tma = int(np.sum(~tma["ghost_mask"]))
 ndim = len(x0)
 
 # Build likelihood mask from initial covariance (excludes PSD/CSD nulls)
-C_init = noise_model(x0)
+C_init = noise_model(freq_sci, x0)
 likelihood_mask = build_likelihood_mask(freq_sci, C_init)
 
 n_masked = int(likelihood_mask.sum())
@@ -76,32 +77,8 @@ print(f"freq (science):  {len(freq_sci)} bins")
 print(f"freq (masked):   {n_masked} bins  ({len(freq_sci) - n_masked} excluded)")
 
 
-# ── Log-likelihood function for eryn ────────────────────────────────────────
-# Globals are used instead of passing args through eryn so that pool.map does
-# not need to pickle unpicklable objects (e.g. noise_model). With fork, workers
-# inherit these from the parent before the pool is created.
-_DATA_ARR: np.ndarray
-_NOISE_MODEL: TDI2NoiseModel
-_LIKELIHOOD_MASK: np.ndarray
-_N: int
-_DELTA_T: float
-
-
-def log_like(params):
-    """Whittle log-likelihood wrapper for the eryn sampler."""
-    cov = _NOISE_MODEL(params)
-    return _log_likelihood_from_cov(_DATA_ARR, cov, _N, _DELTA_T, mask=_LIKELIHOOD_MASK)
-
-
 # ── Sanity check at initial parameters ──────────────────────────────────────
-# Set globals before the pool is forked so workers inherit them.
-_DATA_ARR = data_arr
-_NOISE_MODEL = noise_model
-_LIKELIHOOD_MASK = likelihood_mask
-_N = N
-_DELTA_T = delta_t
-
-ll_init = log_like(x0)
+ll_init = log_likelihood(x0, freq_sci, data_arr, noise_model, N, delta_t, mask=likelihood_mask)
 print(f"Log-likelihood at x0: {ll_init:.4f}")
 
 
@@ -130,9 +107,10 @@ pool = get_context("fork").Pool(cpu_count())
 ensemble = EnsembleSampler(
     NWALKERS,
     ndim,
-    log_like,
+    log_likelihood,
     priors,
-    args=[],
+    args=[freq_sci, data_arr, noise_model, N, delta_t],
+    kwargs={"mask": likelihood_mask},
     pool=pool,
     backend=backend,
     tempering_kwargs=dict(ntemps=NTEMPS),
