@@ -45,11 +45,6 @@ jobs:
     - name: Run tests
       run: make test
 
-    - name: Coverage report
-      run: |
-        uv run python -m coverage report --show-missing
-        uv run python -m coverage xml -o coverage.xml
-
     - name: Upload coverage
       if: matrix.python-version == '3.12'
       uses: actions/upload-artifact@v4

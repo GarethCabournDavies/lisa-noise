@@ -6,7 +6,7 @@ dev:
 
 test:
 	uv sync --extra dev
-	uv run pytest
+	uv run pytest --cov=lisa_noise --cov-report=xml --cov-report=term:skip-covered
 
 lint:
 	uv sync --extra dev
