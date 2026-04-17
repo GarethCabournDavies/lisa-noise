@@ -21,10 +21,19 @@ from scipy.ndimage import median_filter
 def _detect_nulls_simple(psd, min_null_depth):
     """Find local minima that are *min_null_depth* × below a median-filter baseline.
 
-    Mirrors the ``use_simple_method=True`` branch of
-    ``detect_nulls_in_psd`` in main_mojito.py.
+    Parameters
+    ----------
+    psd : (N,) array_like
+        Power spectral density values over the science band.
+    min_null_depth : float
+        Minimum ratio of the smoothed baseline to the local PSD value required
+        to classify a local minimum as a null.
 
-    Returns indices *within* psd (science-band array, not global freq array).
+    Returns
+    -------
+    valid : (M,) ndarray of int
+        Indices *within* ``psd`` (i.e. science-band indices, not global
+        frequency-array indices) of detected nulls.
     """
     psd = np.maximum(psd, 1e-100)
     smooth_size = 11 if len(psd) < 500 else 21
@@ -61,9 +70,32 @@ def _detect_nulls_simple(psd, min_null_depth):
 
 def _detect_nulls_in_covariance(cov, science_mask, freq,
                                  min_null_depth=1e2, min_null_depth_cross=10.0):
-    """Detect nulls in all six PSD/CSD channels.
+    """Detect nulls in all six PSD/CSD channels of the covariance matrix.
 
-    Returns a dict keyed by channel name; values are global frequency indices.
+    Applies :func:`_detect_nulls_simple` independently to each channel,
+    converting the science-band-local indices back to global frequency-array
+    indices before returning.
+
+    Parameters
+    ----------
+    cov : (N_freq, 3, 3) complex ndarray
+        Model TDI covariance matrix evaluated over the full frequency array.
+    science_mask : (N_freq,) bool array
+        Boolean mask selecting the science band within the full frequency array.
+    freq : (N_freq,) array_like
+        Full frequency array in Hz (only its length is used for index mapping).
+    min_null_depth : float, optional
+        Depth threshold for auto-correlation channels (X, Y, Z). Default 1e2.
+    min_null_depth_cross : float, optional
+        Depth threshold for cross-correlation channels (XY, YZ, ZX).
+        Default 10.0.
+
+    Returns
+    -------
+    nulls_dict : dict[str, ndarray of int]
+        Mapping from channel name (``"X"``, ``"Y"``, ``"Z"``, ``"XY"``,
+        ``"YZ"``, ``"ZX"``) to a 1-D array of global frequency-array indices
+        at which nulls were detected. Empty channels map to an empty array.
     """
     channels = {
         "X":  (np.real(cov[:, 0, 0]), min_null_depth),
@@ -87,10 +119,33 @@ def _detect_nulls_in_covariance(cov, science_mask, freq,
 
 # ── Step 2: channel-specific masks ───────────────────────────────────────────
 
-def _find_true_null_centers(null_indices, psd, cluster_tolerance=10, search_window=20):
+def _find_true_null_centres(null_indices, psd, cluster_tolerance=10, search_window=20):
     """Cluster detections and return one true-minimum index per physical null.
 
-    Direct port of ``find_true_null_centers`` from main_mojito.py.
+    Nearby detections (within ``cluster_tolerance`` bins of each other) are
+    merged into a single cluster. The true null centre for each cluster is then
+    located by finding the PSD minimum within a window of ±``search_window``
+    bins around the cluster median.
+
+    Parameters
+    ----------
+    null_indices : array_like of int
+        Candidate null indices (global frequency-array indices) as returned by
+        :func:`_detect_nulls_in_covariance`.
+    psd : (N_freq,) array_like
+        PSD values used to refine each cluster to its true minimum.
+    cluster_tolerance : int, optional
+        Maximum gap in bins between two detections for them to be considered
+        part of the same cluster. Default 10.
+    search_window : int, optional
+        Half-width of the search window (in bins) used to find the PSD minimum
+        near each cluster centre. Default 20.
+
+    Returns
+    -------
+    centres : (M,) ndarray of int
+        Unique global frequency-array indices of the true null centres, one per
+        physical null.
     """
     if len(null_indices) == 0:
         return np.array([], dtype=int)
@@ -103,21 +158,46 @@ def _find_true_null_centers(null_indices, psd, cluster_tolerance=10, search_wind
         else:
             clusters.append([idx])
 
-    centers = []
+    centres = []
     for cluster in clusters:
         mid = int(np.median(cluster))
         lo = max(0, mid - search_window)
         hi = min(len(psd), mid + search_window + 1)
-        centers.append(lo + int(np.argmin(psd[lo:hi])))
+        centres.append(lo + int(np.argmin(psd[lo:hi])))
 
-    return np.unique(np.array(centers, dtype=int))
+    return np.unique(np.array(centres, dtype=int))
 
 
 def _create_channel_masks(nulls_dict, cov, freq, n_buffer=20,
                            cluster_tolerance=10, search_window=20):
-    """Build per-channel boolean masks (True = keep).
+    """Build per-channel boolean masks over the full frequency array.
 
-    Direct port of ``create_channel_specific_masks`` from main_mojito.py.
+    For each channel, clusters the detected null indices via
+    :func:`_find_true_null_centres` and sets a window of ±``n_buffer`` bins
+    around every true centre to ``False``.
+
+    Parameters
+    ----------
+    nulls_dict : dict[str, ndarray of int]
+        Per-channel null indices as returned by
+        :func:`_detect_nulls_in_covariance`.
+    cov : (N_freq, 3, 3) complex ndarray
+        Model TDI covariance matrix. Used to extract per-channel PSD/CSD
+        values for null-centre refinement.
+    freq : (N_freq,) array_like
+        Frequency array; only its length is used to size the output masks.
+    n_buffer : int, optional
+        Number of bins to mask either side of each null centre. Default 20.
+    cluster_tolerance : int, optional
+        Passed to :func:`_find_true_null_centres`. Default 10.
+    search_window : int, optional
+        Passed to :func:`_find_true_null_centres`. Default 20.
+
+    Returns
+    -------
+    channel_masks : dict[str, (N_freq,) bool ndarray]
+        Mapping from channel name to a boolean array where ``True`` means
+        "keep this frequency bin" for that channel.
     """
     channel_psds = {
         "X":  np.real(cov[:, 0, 0]),
@@ -135,12 +215,12 @@ def _create_channel_masks(nulls_dict, cov, freq, n_buffer=20,
             channel_masks[ch] = mask
             continue
 
-        centers = _find_true_null_centers(
+        centres = _find_true_null_centres(
             null_indices, channel_psds[ch],
             cluster_tolerance=cluster_tolerance,
             search_window=search_window,
         )
-        for c in centers:
+        for c in centres:
             mask[max(0, c - n_buffer): min(len(freq), c + n_buffer + 1)] = False
 
         channel_masks[ch] = mask
@@ -160,8 +240,6 @@ def build_likelihood_mask(
     search_window=20,
 ):
     """Build a boolean mask that excludes PSD/CSD nulls.
-
-    Replicates the masking procedure from main_mojito.py exactly:
 
     1. Detect nulls per channel with a median-filter baseline and local-minima
        search (``use_simple_method=True``).
