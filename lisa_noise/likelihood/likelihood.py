@@ -85,9 +85,11 @@ def _log_likelihood_from_cov(
 
     inv_cov, log_det = _inverse_and_logdet_3x3(cov_norm, xp)
 
-    quad = xp.einsum(
-        'fi,fij,fj->f', xp.conj(data), inv_cov, data
-    )  # (N_f,)
+    # Two-step quadratic form: d† C⁻¹ d
+    #   v = C⁻¹ d  (batch matvec, avoids contracting over two dims at once)
+    #   quad = Re(d† v)
+    v = xp.einsum('fij,fj->fi', inv_cov, data)          # (N_f, 3)
+    quad = xp.real(xp.einsum('fi,fi->f', xp.conj(data), v))  # (N_f,)
 
     # Sum over all bins treating each as a full complex bin
     logl = -xp.sum(log_det) - (2.0 / N) * xp.real(xp.sum(quad))
