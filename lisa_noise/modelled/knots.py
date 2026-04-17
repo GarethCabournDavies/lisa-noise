@@ -12,11 +12,11 @@ build_knots    -- place knots and return knot dict with initial log10 values
 import numpy as np
 
 DEFAULT_INSTRU_CFG = {
-    "testmass_asds": 3.0e-15,          # m/s²/√Hz
-    "testmass_fknees": 0.4e-3,         # Hz
-    "testmass_fbreak": 8e-3,           # Hz
+    "testmass_asds": 3.0e-15,  # m/s²/√Hz
+    "testmass_fknees": 0.4e-3,  # Hz
+    "testmass_fbreak": 8e-3,  # Hz
     "oms_sci_carrier_asds": 15.0e-12,  # m/√Hz
-    "oms_fknees": 2e-3,                # Hz
+    "oms_fknees": 2e-3,  # Hz
 }
 
 
@@ -53,13 +53,15 @@ def _place_tma_knots(freq_science, S_tma, science_band):
     """Adaptive knot placement for TMA, concentrated around the turning point."""
     f_lo, f_hi = science_band
     f_turn = freq_science[np.argmin(S_tma)]
-    knots = np.concatenate([
-        [f_lo],
-        np.logspace(np.log10(f_lo), np.log10(f_turn * 0.3), 3)[1:],
-        [f_turn * 0.5, f_turn, f_turn * 2.0],
-        np.logspace(np.log10(f_turn * 3.0), np.log10(f_hi), 2)[:-1],
-        [f_hi],
-    ])
+    knots = np.concatenate(
+        [
+            [f_lo],
+            np.logspace(np.log10(f_lo), np.log10(f_turn * 0.3), 3)[1:],
+            [f_turn * 0.5, f_turn, f_turn * 2.0],
+            np.logspace(np.log10(f_turn * 3.0), np.log10(f_hi), 2)[:-1],
+            [f_hi],
+        ]
+    )
     return np.unique(knots)
 
 

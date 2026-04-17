@@ -5,7 +5,7 @@ dev:
 	uv run pre-commit install
 
 test:
-	uv sync --extra test
+	uv sync --extra dev
 	uv run pytest
 
 lint:

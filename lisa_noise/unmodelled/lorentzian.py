@@ -33,7 +33,7 @@ def _lorentzian_derivative(x, f0, Q, depth):
     """
     gamma = _gamma(f0, Q)
     u = (x - f0) / gamma
-    denominator = (1 + u**2)
+    denominator = 1 + u**2
     return (2 * depth * u) / (gamma * denominator**2)
 
 

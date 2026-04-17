@@ -33,27 +33,27 @@ def processing_config(overrides=None):
     overrides = overrides or {}
 
     downsample_kwargs = {
-        "target_fs": 0.2,           # Hz — target sampling rate
-        "kaiser_window": 31.0,      # Kaiser window beta for anti-aliasing
+        "target_fs": 0.2,  # Hz — target sampling rate
+        "kaiser_window": 31.0,  # Kaiser window beta for anti-aliasing
     }
 
     filter_kwargs = {
-        "highpass_cutoff": 5e-6,    # Hz — high-pass cutoff
+        "highpass_cutoff": 5e-6,  # Hz — high-pass cutoff
         "lowpass_cutoff": 0.8 * downsample_kwargs["target_fs"],  # Hz — low-pass cutoff
-        "order": 2,                 # Butterworth filter order
+        "order": 2,  # Butterworth filter order
     }
 
     trim_kwargs = {
-        "fraction": 0.02,           # Fraction trimmed from each end
+        "fraction": 0.02,  # Fraction trimmed from each end
     }
 
     truncate_kwargs = {
-        "days": 7.0,                # Segment length in days
+        "days": 7.0,  # Segment length in days
     }
 
     window_kwargs = {
-        "window": "tukey",          # Window type
-        "alpha": 0.0125,            # Taper fraction
+        "window": "tukey",  # Window type
+        "alpha": 0.0125,  # Taper fraction
     }
 
     channels = ["X", "Y", "Z"]
@@ -61,7 +61,10 @@ def processing_config(overrides=None):
     # Merge user overrides
     cfg = {
         "channels": overrides.get("channels", channels),
-        "downsample_kwargs": {**downsample_kwargs, **overrides.get("downsample_kwargs", {})},
+        "downsample_kwargs": {
+            **downsample_kwargs,
+            **overrides.get("downsample_kwargs", {}),
+        },
         "filter_kwargs": {**filter_kwargs, **overrides.get("filter_kwargs", {})},
         "trim_kwargs": {**trim_kwargs, **overrides.get("trim_kwargs", {})},
         "truncate_kwargs": {**truncate_kwargs, **overrides.get("truncate_kwargs", {})},

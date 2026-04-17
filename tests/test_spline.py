@@ -1,28 +1,47 @@
 import pytest
 import numpy as np
-from lisa_noise.spline import knots, spline, spline_plus_inverse_lorentzian, spline_basis, eval_spline_from_basis
+from lisa_noise.spline import (
+    knots,
+    spline,
+    spline_plus_inverse_lorentzian,
+    spline_basis,
+    eval_spline_from_basis,
+)
+
 
 def test_knots_linear():
     res = knots(1.0, 10.0, 10, log_knots=False, ghost_knots=None)
     assert len(res) == 10
     assert np.allclose(res, np.linspace(1.0, 10.0, 10))
 
+
 def test_knots_log():
     res = knots(1.0, 10.0, 10, log_knots=True, ghost_knots=None)
     assert len(res) == 10
     assert np.allclose(res, np.geomspace(1.0, 10.0, 10))
 
+
 def test_knots_ghost_linear():
-    res = knots(1.0, 10.0, 10, log_knots=False, ghost_knots=4, ghost_minimum=0.0, ghost_maximum=11.0)
+    res = knots(
+        1.0,
+        10.0,
+        10,
+        log_knots=False,
+        ghost_knots=4,
+        ghost_minimum=0.0,
+        ghost_maximum=11.0,
+    )
     assert len(res) == 14
     assert res[0] == 0.0
     assert res[1] == 0.5
     assert res[-2] == 10.5
     assert res[-1] == 11.0
-    
+
+
 def test_knots_ghost_defaults():
     res = knots(1.0, 10.0, 10, ghost_knots=4)
     assert len(res) == 14
+
 
 def test_spline_cubic():
     f = np.linspace(1, 10, 100)
@@ -32,19 +51,22 @@ def test_spline_cubic():
     assert len(res) == 100
     assert np.allclose(res, f**2)
 
+
 def test_spline_linear():
     f = np.linspace(1, 10, 100)
     k = np.linspace(1, 10, 5)
-    data = 2*k
+    data = 2 * k
     res = spline(f, data, k, kind="linear")
     assert len(res) == 100
-    assert np.allclose(res, 2*f)
+    assert np.allclose(res, 2 * f)
+
 
 def test_spline_invalid_kind():
     f = np.linspace(1, 10, 10)
     k = np.linspace(1, 10, 5)
     with pytest.raises(ValueError):
-         spline(f, k, k, kind="invalid_kind")
+        spline(f, k, k, kind="invalid_kind")
+
 
 def test_spline_bounds():
     f = np.linspace(1, 10, 100)
@@ -53,14 +75,18 @@ def test_spline_bounds():
     bounds = (f >= 3) & (f <= 7)
     res = spline(f, data, k, bounds=bounds)
     assert len(res) == bounds.sum()
-    assert np.allclose(res, f[bounds]**2)
+    assert np.allclose(res, f[bounds] ** 2)
+
 
 def test_spline_plus_inverse_lorentzian_zero_lorentz():
     f = np.linspace(1, 10, 100)
     k = np.linspace(1, 10, 5)
     data = k**2
-    res = spline_plus_inverse_lorentzian(f, data, k, n_lorentz=0, kind="cubic", smoothing_window=None)
+    res = spline_plus_inverse_lorentzian(
+        f, data, k, n_lorentz=0, kind="cubic", smoothing_window=None
+    )
     assert len(res) == 100
+
 
 def test_spline_plus_inverse_lorentzian_with_lorentz():
     f = np.linspace(1, 10, 100)
@@ -76,7 +102,6 @@ def test_spline_plus_inverse_lorentzian_with_lorentz():
 
 
 class TestSplineBasis:
-
     def test_basis_shape(self):
         knot_x = np.linspace(1, 10, 6)
         eval_x = np.linspace(1, 10, 50)
@@ -87,7 +112,7 @@ class TestSplineBasis:
         """B @ y_knots should equal spline() in linear space."""
         knot_x = np.linspace(1.0, 10.0, 6)
         eval_x = np.linspace(1.0, 10.0, 50)
-        y_knots = knot_x ** 2
+        y_knots = knot_x**2
 
         B = spline_basis(knot_x, eval_x, log=False)
         result_basis = B @ y_knots
@@ -116,7 +141,6 @@ class TestSplineBasis:
 
 
 class TestEvalSplineFromBasis:
-
     def _setup(self, n_knots=10, n_eval=100):
         """Knots with 2 ghost points (first and last), 8 free."""
         knot_x = np.geomspace(5e-5, 3e-1, n_knots)
