@@ -172,13 +172,13 @@ class TestLogLikelihood:
         from lisa_noise.likelihood.likelihood import log_likelihood
 
         logl_correct = log_likelihood(
-            setup['frequencies'], setup['data'],
             {'psd': setup['psd_true']},
+            setup['frequencies'], setup['data'],
             setup['model'], setup['N'], setup['delta_t'],
         )
         logl_wrong = log_likelihood(
-            setup['frequencies'], setup['data'],
             {'psd': setup['psd_true'] * 10},
+            setup['frequencies'], setup['data'],
             setup['model'], setup['N'], setup['delta_t'],
         )
         assert logl_correct > logl_wrong
@@ -190,8 +190,8 @@ class TestLogLikelihood:
         cov = _diagonal_cov(setup['psd_true'], N_f)
 
         logl_wrapper = log_likelihood(
-            setup['frequencies'], setup['data'],
             {'psd': setup['psd_true']},
+            setup['frequencies'], setup['data'],
             setup['model'], setup['N'], setup['delta_t'],
         )
         logl_core = _log_likelihood_from_cov(

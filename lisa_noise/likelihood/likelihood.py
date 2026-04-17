@@ -7,10 +7,10 @@ from lisa_noise.linalg import _inverse_and_logdet_3x3
 Array = Any
 
 def log_likelihood(
+    parameters: Any,
     frequency_array: Array,
     data: Array,
-    parameters: dict,
-    model: Callable[[Array, dict], Array],
+    model: Callable[[Array, Any], Array],
     N: int,
     delta_t: float,
     mask: Optional[Array] = None,
@@ -18,15 +18,19 @@ def log_likelihood(
 ) -> Array:
     """Multivariate Whittle log-likelihood for LISA XYZ frequency-domain data.
 
+    ``parameters`` is the first argument so that samplers such as eryn can call
+    ``log_likelihood(params, *args)`` and pass the remaining fixed arguments via
+    ``args=``.
+
     Parameters
     ----------
+    parameters : Any
+        Model parameters passed to ``model``.
     frequency_array : Array
         Frequencies passed to ``model``, shape (N_f,).
     data : Array
         Complex frequency-domain XYZ data, shape (N_f, 3).
-    parameters : dict
-        Model parameters passed to ``model``.
-    model : Callable[[Array, dict], Array]
+    model : Callable[[Array, Any], Array]
         Returns the one-sided CSD matrix as ``model(frequency_array,
         parameters)``, shape (N_f, 3, 3).
     N : int
