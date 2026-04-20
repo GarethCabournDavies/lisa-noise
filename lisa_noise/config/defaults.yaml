@@ -16,8 +16,7 @@ sampler:
 
 # ── Output ────────────────────────────────────────────────────────────────────
 output:
-  file: "segment{segment}_samples.h5"   # path for the eryn HDFBackend; {segment} is
-                                        # replaced with the --segment index at runtime
+  directory: "./"   # path to the output segment and summary files
   overwrite: false     # if true, delete any existing backend and restart
 
 
