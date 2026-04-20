@@ -6,13 +6,13 @@ import argparse
 import os
 import sys
 
-from lisa_noise.cli.schedulers import submit_condor, submit_slurm
-from lisa_noise.config import Config
+from lisa_noise.cli.schedulers import build_condor, build_slurm
+from lisa_noise.config import load_config
 
 
 def cmd_submit(args: argparse.Namespace) -> None:
-    """Count segments and submit jobs to the chosen scheduler."""
-    config = Config(args.config)
+    """Build DAG and submit files, then optionally submit to the scheduler."""
+    config = load_config(args.config)
 
     n_segments = config.n_segments
     print(f"Found {n_segments} segments.")
@@ -23,13 +23,13 @@ def cmd_submit(args: argparse.Namespace) -> None:
     os.makedirs(config.output_dir, exist_ok=True)
 
     if args.scheduler == "condor":
-        submit_condor(config, n_segments, args.dry_run)
+        build_condor(config, args.config, n_segments, submit=args.submit)
     elif args.scheduler == "slurm":
-        submit_slurm(config, n_segments, args.dry_run)
+        build_slurm(config, args.config, n_segments, submit=args.submit)
 
 
 def cmd_run(args: argparse.Namespace) -> None:
-    """Worker mode: run inference for one segment."""
+    """Run inference for one segment."""
     from lisa_noise.cli.pipeline import Pipeline
 
     pipe = Pipeline.from_config(args.config, segment_idx=args.segment)
@@ -57,7 +57,7 @@ def main() -> None:
     # -- submit ----------------------------------------------------------------
     sp = subparsers.add_parser(
         "submit",
-        help="Count segments and submit jobs to a scheduler.",
+        help="Build DAG and submit files for the chosen scheduler.",
     )
     sp.add_argument("--config", required=True, metavar="CONFIG.yaml")
     sp.add_argument(
@@ -67,9 +67,9 @@ def main() -> None:
         help="Job scheduler backend.",
     )
     sp.add_argument(
-        "--dry-run",
+        "--submit",
         action="store_true",
-        help="Write submit files but do not launch jobs.",
+        help="Submit the DAG after writing files (default: write files only).",
     )
 
     # -- run -------------------------------------------------------------------

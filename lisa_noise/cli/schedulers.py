@@ -5,18 +5,19 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from lisa_noise.config import Config
+
+from omegaconf import DictConfig
 
 
-def submit_condor(config: Config, n_segments: int, dry_run: bool) -> None:
+def build_condor(
+    config: DictConfig, config_path: str, n_segments: int, submit: bool
+) -> None:
     """Write Condor submit files and a DAGMan DAG, then optionally submit."""
     output_dir = config.output_dir
     submit_dir = os.path.join(output_dir, "submit")
     log_dir = os.path.join(output_dir, "logs")
     os.makedirs(submit_dir, exist_ok=True)
     os.makedirs(log_dir, exist_ok=True)
-
-    config_path = config._config_path
 
     # -- Per-segment run submit file ------------------------------------------
     run_sub = os.path.join(submit_dir, "run.sub")
@@ -66,7 +67,7 @@ def submit_condor(config: Config, n_segments: int, dry_run: bool) -> None:
 
     print(f"Condor DAG → {dag_path}  ({n_segments} segment jobs + collect)")
 
-    if not dry_run:
+    if submit:
         result = subprocess.run(
             ["condor_submit_dag", dag_path],
             check=False,
@@ -83,7 +84,6 @@ def _build_condor_dag(
     """Build DAGMan lines: all segment jobs then a collect job."""
     lines: list[str] = []
 
-    # One JOB per segment
     segment_names = []
     for i in range(n_segments):
         name = f"segment_{i}"
@@ -91,15 +91,14 @@ def _build_condor_dag(
         lines.append(f"JOB {name} {run_sub}")
         lines.append(f'VARS {name} segment_idx="{i}"')
 
-    # Collect job
     lines.append(f"JOB collect {collect_sub}")
-
-    # All segments must finish before collect
     lines.append(f"PARENT {' '.join(segment_names)} CHILD collect")
 
     return lines
 
 
-def submit_slurm(config: Config, n_segments: int, dry_run: bool) -> None:
+def build_slurm(
+    config: DictConfig, config_path: str, n_segments: int, submit: bool
+) -> None:
     """TODO: Slurm scheduler support."""
     return None
