@@ -17,34 +17,30 @@ from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
 from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.sampler.priors import build_priors
-from lisa_noise.config import Config
+from omegaconf import DictConfig
 
+from lisa_noise.config import load_config
 
-_REGISTRY: dict[str, type] = {}
+_PIPELINE_TYPES: dict[str, type[Pipeline]] = {}
 
 
 class Pipeline:
     """Base for single-segment noise pipelines."""
 
-    def __init_subclass__(cls, model_name: str | None = None, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-        if model_name is not None:
-            _REGISTRY[model_name] = cls
-
-    def __init__(self, config_path: str, segment_idx: int) -> None:
-        self.config = Config(config_path)
-        self.config.segment_idx = segment_idx
+    def __init__(self, config: DictConfig) -> None:
+        self.config = config
 
     @classmethod
     def from_config(cls, config_path: str, segment_idx: int) -> Pipeline:
-        """Create the appropriate pipeline subclass from a config file."""
-        config = Config(config_path)
+        """Load config once and return the correct pipeline subclass."""
+        config = load_config(config_path)
+        config.segment_idx = segment_idx
         model_type = config.model
-        if model_type not in _REGISTRY:
+        if model_type not in _PIPELINE_TYPES:
             raise ValueError(
-                f"Unknown model type {model_type!r}. Available: {list(_REGISTRY)}"
+                f"Unknown model type {model_type!r}. Available: {list(_PIPELINE_TYPES)}"
             )
-        return _REGISTRY[model_type](config_path, segment_idx)
+        return _PIPELINE_TYPES[model_type](config)
 
     def _load_data(self) -> None:
         """Load and process the Mojito data file."""
@@ -104,7 +100,7 @@ class Pipeline:
         raise NotImplementedError
 
 
-class ModelledPipeline(Pipeline, model_name="modelled"):
+class ModelledPipeline(Pipeline):
     """Modelled noise pipeline for a single data segment.
 
     Models OMS and TMA noise as splines, propagates through SEGWO to predict
@@ -187,13 +183,13 @@ class ModelledPipeline(Pipeline, model_name="modelled"):
         return None
 
 
-class UnmodelledPipeline(Pipeline, model_name="unmodelled"):
+class UnmodelledPipeline(Pipeline):
     """Unmodelled noise pipeline for a single data segment.
 
     Fits splines directly in XYZ space with inverted Lorentzians at the TDI
     turning points.
 
-    Not yet implemented
+    Not yet implemented.
     """
 
     def setup_model(self) -> None:
@@ -201,3 +197,7 @@ class UnmodelledPipeline(Pipeline, model_name="unmodelled"):
 
     def save(self) -> None:
         raise NotImplementedError("UnmodelledPipeline is not yet implemented.")
+
+
+_PIPELINE_TYPES["modelled"] = ModelledPipeline
+_PIPELINE_TYPES["unmodelled"] = UnmodelledPipeline
