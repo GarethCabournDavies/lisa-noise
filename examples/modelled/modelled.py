@@ -13,7 +13,7 @@ from eryn.ensemble import EnsembleSampler
 from eryn.prior import ProbDistContainer, uniform_dist
 from eryn.backends import HDFBackend
 
-from lisa_noise.modelled.config import processing_config
+from mojito_processing_config import processing_config
 from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
 from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask

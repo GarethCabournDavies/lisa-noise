@@ -1,0 +1,33 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# lisa-noise  |  modelled noise sampler  |  default configuration
+#
+# Usage:
+#   lisa-noise sample <processed.h5> [config.yaml] --segment 0
+#
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Prior ─────────────────────────────────────────────────────────────────────
+prior:
+  width_dex: 4.0   # full width of the uniform prior on each knot in log10 units
+                   # (i.e. each knot can move ±2 dex from its seed value)
+
+
+# ── MCMC sampler (eryn EnsembleSampler) ───────────────────────────────────────
+sampler:
+  n_walkers: 40     # number of ensemble walkers
+  n_temps:   3      # number of parallel-tempering levels
+  n_steps:   6000   # total MCMC steps (no burn-in; thin post-hoc if needed)
+  seed:      42     # global random seed for reproducibility
+
+
+# ── Output ────────────────────────────────────────────────────────────────────
+output:
+  file: "segment{segment}_samples.h5"   # path for the eryn HDFBackend; {segment} is
+                                        # replaced with the --segment index at runtime
+  overwrite: false     # if true, delete any existing backend and restart
+                       # (equivalent to --overwrite on the command line)
+  # The output HDF5 will also contain per-segment summary quantities written
+  # after sampling completes (see lisa_noise.io.write):
+  #   - covariance matrices evaluated at posterior median parameter values
+  #   - frequency array (science band)
+  #   - observation start time t0 for each segment
