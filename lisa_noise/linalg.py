@@ -52,14 +52,12 @@ def _inverse_and_logdet_3x3(cov: Array, xp: Any = np) -> tuple[Array, Array]:
     # Stack adjugate elements into (9, N_f), multiply by inv_det in one broadcast
     # pass, then reshape to (N_f, 3, 3). .copy() restores C-contiguity lost by
     # transpose, matching the memory layout needed for downstream einsum.
-    inv = (
-        (
-            xp.stack([adj00, adj01, adj02, ca01, adj11, adj12, ca02, ca12, adj22])
-            * inv_det
-        )
-        .reshape(3, 3, -1)
-        .transpose(2, 0, 1)
-        .copy()
-    )  # (N_f, 3, 3)
+    inv_stacked = (
+        xp.stack([adj00, adj01, adj02, ca01, adj11, adj12, ca02, ca12, adj22])
+        * inv_det
+    ).reshape(3, 3, -1).transpose(2, 0, 1)
+    # .copy() restores C-contiguity for numpy's einsum; skip for other backends
+    # (JAX manages memory layout automatically).
+    inv = inv_stacked.copy() if xp is np else inv_stacked  # (N_f, 3, 3)
 
     return inv, log_det
