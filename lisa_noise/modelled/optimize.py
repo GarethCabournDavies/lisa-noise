@@ -21,6 +21,19 @@ find_mle(log_likelihood_fn, x0, bounds, ...)
     Returns the full ``scipy.optimize.OptimizeResult``; the MLE lives in
     ``result.x``.
 
+find_mle_from_prior(log_likelihood_fn, bounds, ...)
+    Repeatedly draw a starting point uniformly from the prior box and call
+    ``find_mle``, retrying on explicit or silent failures.  Returns the
+    best result found across all attempts.
+
+find_mle_iterative(log_likelihood_fn, bounds, ...)
+    Multi-round zooming search.  Each round runs ``n_starts`` independent
+    L-BFGS-B optimisations from random prior draws, then recentres the
+    search windows on the top-K converged results with ``zoom_factor`` times
+    the previous half-width, clipped to the original bounds.  A final polish
+    step refines the global best at tight tolerance.  Returns the globally
+    best result across all rounds.
+
 compute_fisher(log_likelihood_fn, x_mle)
     Compute the observed Fisher information matrix (negative Hessian of the
     log-likelihood) at the MLE via ``jax.hessian``.  The inverse gives a
@@ -300,6 +313,251 @@ def find_mle(
                 result = result_ref
 
     return result
+
+
+def find_mle_from_prior(
+    log_likelihood_fn: Callable[[np.ndarray], float],
+    bounds: scipy.optimize.Bounds,
+    *,
+    n_starts: int = 10,
+    rng: Optional[np.random.Generator] = None,
+    tol: float = 1e-8,
+    maxiter: int = 2000,
+    use_jax_grad: bool = True,
+    verbose: bool = False,
+    method: str = "L-BFGS-B",
+) -> scipy.optimize.OptimizeResult:
+    """Find the MLE using a multi-start strategy with random prior draws.
+
+    Runs :func:`find_mle` from ``n_starts`` independent starting points
+    drawn uniformly at random from ``bounds``.  All starts are always
+    executed; the one with the highest log-likelihood is returned.
+    This guards against convergence to local optima or silent failures
+    (gradient saturation at extreme starting points).
+
+    Parameters
+    ----------
+    log_likelihood_fn : callable
+        Maps a 1-D parameter array to a scalar log-likelihood value.
+    bounds : scipy.optimize.Bounds
+        Box constraints; also used as the prior support for sampling.
+    n_starts : int, optional
+        Number of independent random starts.  Default 10.
+    rng : numpy.random.Generator, optional
+        Random number generator.  A fresh one is created if not provided.
+    tol, maxiter, use_jax_grad, verbose, method
+        Forwarded to :func:`find_mle`.
+
+    Returns
+    -------
+    result : scipy.optimize.OptimizeResult
+        Best result found across all starts.  ``result.x`` is the MLE
+        estimate; ``result.success`` reflects whether that run converged.
+    """
+    if rng is None:
+        rng = np.random.default_rng()
+
+    best_result: Optional[scipy.optimize.OptimizeResult] = None
+    best_ll = -np.inf
+    log_likelihoods: list[float] = []
+
+    for start in range(1, n_starts + 1):
+        x0 = rng.uniform(bounds.lb, bounds.ub)
+        result = find_mle(
+            log_likelihood_fn, x0, bounds,
+            tol=tol, maxiter=maxiter,
+            use_jax_grad=use_jax_grad, verbose=verbose, method=method,
+        )
+        ll = float(log_likelihood_fn(result.x))
+        log_likelihoods.append(ll)
+
+        if ll > best_ll:
+            best_ll = ll
+            best_result = result
+
+        status = "OK" if (result.success and result.nit > 1) else ("silent" if result.nit <= 1 else "failed")
+        print(f"  start {start:>{len(str(n_starts))}}/{n_starts}  logL={ll:>14.4f}  nit={result.nit:>4}  [{status}]")
+
+    print(f"  best logL={best_ll:.4f}  (start {int(np.argmax(log_likelihoods)) + 1})")
+    return best_result
+
+
+def find_mle_iterative(
+    log_likelihood_fn: Callable[[np.ndarray], float],
+    bounds: scipy.optimize.Bounds,
+    *,
+    n_rounds: int = 3,
+    n_starts: int = 100,
+    zoom_factor: float = 0.5,
+    top_k: int = 3,
+    rng: Optional[np.random.Generator] = None,
+    tol: float = 1e-8,
+    polish_tol: float = 1e-14,
+    maxiter: int = 2000,
+    use_jax_grad: bool = True,
+    method: str = "L-BFGS-B",
+) -> scipy.optimize.OptimizeResult:
+    """Multi-round zooming MLE search with random prior draws.
+
+    Runs ``n_rounds`` rounds of multi-start optimisation.  In round 1 the
+    full prior box (``bounds``) is used.  After each round the search windows
+    are recentred on the top-K *converged* results from that round, each with
+    half-width multiplied by ``zoom_factor``, clipped to the original bounds.
+    The next round's ``n_starts`` starts are split evenly across the K centres.
+    The number of starts is halved each round (minimum 1 per centre).
+    The globally best result across all rounds is always retained.
+
+    After all rounds a final polish step re-runs the optimiser from the global
+    best point at a tighter tolerance (``polish_tol``) to extract the last
+    digits of precision.
+
+    Improvements over single-centre zooming
+    ----------------------------------------
+    1. **Top-K multi-centre** — round 2 explores K distinct basins in
+       parallel, not just the single best point (which may be a local optimum).
+    2. **Converged-only centres** — the zoom centres are chosen only from runs
+       that genuinely converged (``success=True`` and ``nit > 1``), preventing
+       silent failures from seeding subsequent rounds.
+    3. **Polish step** — a final tight optimisation from the best point at
+       essentially zero cost (already near the optimum).
+
+    Parameters
+    ----------
+    log_likelihood_fn : callable
+        Maps a 1-D parameter array to a scalar log-likelihood value.
+    bounds : scipy.optimize.Bounds
+        Original box constraints.  Also used as the prior support for round 1
+        and as hard clips for all subsequent rounds.
+    n_rounds : int, optional
+        Number of zoom rounds.  Default 3.
+    n_starts : int, optional
+        Number of random starts in round 1.  Halved each subsequent round
+        (minimum ``top_k``).  Default 100.
+    zoom_factor : float, optional
+        Factor by which each parameter's half-width is multiplied after each
+        round.  Must be in (0, 1).  Default 0.5 (halve the window).
+    top_k : int, optional
+        Number of converged centres to keep after each round.  Default 3.
+    rng : numpy.random.Generator, optional
+        Random number generator.  A fresh one is created if not provided.
+    tol : float, optional
+        Gradient-norm tolerance for each optimisation run.  Default 1e-8.
+    polish_tol : float, optional
+        Tighter tolerance for the final polish step.  Default 1e-14.
+    maxiter : int, optional
+        Maximum iterations per run.  Default 2000.
+    use_jax_grad, method
+        Forwarded to :func:`find_mle`.
+
+    Returns
+    -------
+    result : scipy.optimize.OptimizeResult
+        Globally best result (after polishing).  ``result.x`` is the MLE
+        estimate; ``result.success`` reflects the polish run's convergence.
+    """
+    if not (0.0 < zoom_factor < 1.0):
+        raise ValueError(f"zoom_factor must be in (0, 1), got {zoom_factor}")
+    if rng is None:
+        rng = np.random.default_rng()
+
+    def _is_converged(r: scipy.optimize.OptimizeResult) -> bool:
+        return bool(r.success) and r.nit > 1
+
+    global_best_result: Optional[scipy.optimize.OptimizeResult] = None
+    global_best_ll = -np.inf
+
+    # Round 1: single window covering the full prior
+    centres = [bounds]  # list of Bounds objects, one per centre
+    current_starts = n_starts
+
+    for round_idx in range(1, n_rounds + 1):
+        starts_per_centre = max(1, current_starts // len(centres))
+        total_starts = starts_per_centre * len(centres)
+
+        half_widths = [(b.ub - b.lb) / 2.0 for b in centres]
+        hw_min = min(h.min() for h in half_widths)
+        hw_max = max(h.max() for h in half_widths)
+        print(
+            f"\n── Round {round_idx}/{n_rounds}  "
+            f"centres={len(centres)}  starts_per_centre={starts_per_centre}  "
+            f"total={total_starts}  "
+            f"half-width ∈ [{hw_min:.3g}, {hw_max:.3g}] "
+            f"──────────────────"
+        )
+
+        round_results: list[tuple[float, scipy.optimize.OptimizeResult]] = []
+        global_tag = False
+        w = len(str(total_starts))
+        abs_start = 0
+
+        for c_idx, centre_bounds in enumerate(centres):
+            for _ in range(starts_per_centre):
+                abs_start += 1
+                x0 = rng.uniform(centre_bounds.lb, centre_bounds.ub)
+                result = find_mle(
+                    log_likelihood_fn, x0, centre_bounds,
+                    tol=tol, maxiter=maxiter,
+                    use_jax_grad=use_jax_grad, verbose=False, method=method,
+                )
+                ll = float(log_likelihood_fn(result.x))
+                round_results.append((ll, result))
+
+                global_tag = ll > global_best_ll
+                if global_tag:
+                    global_best_ll = ll
+                    global_best_result = result
+
+                status = "OK" if _is_converged(result) else (
+                    "silent" if result.nit <= 1 else "failed"
+                )
+                print(
+                    f"  start {abs_start:>{w}}/{total_starts}  "
+                    f"c={c_idx + 1}  "
+                    f"logL={ll:>14.4f}  nit={result.nit:>4}  [{status}]"
+                    + ("  ← global best" if global_tag else "")
+                )
+
+        round_best_ll = max(ll for ll, _ in round_results)
+        print(
+            f"  round {round_idx} best  logL={round_best_ll:.4f}  "
+            f"global best  logL={global_best_ll:.4f}"
+        )
+
+        if round_idx == n_rounds:
+            break  # no need to build centres for a non-existent next round
+
+        # Build next round's centres from top-K converged results.
+        # Fall back to top-K overall if fewer than top_k runs converged.
+        converged = [(ll, r) for ll, r in round_results if _is_converged(r)]
+        pool = converged if len(converged) >= top_k else round_results
+        pool_sorted = sorted(pool, key=lambda t: t[0], reverse=True)
+        top_centres = pool_sorted[:top_k]
+
+        new_half = (bounds.ub - bounds.lb) / 2.0 * (zoom_factor ** round_idx)
+        centres = []
+        for ll_c, r_c in top_centres:
+            x_c = r_c.x
+            lb_c = np.clip(x_c - new_half, bounds.lb, bounds.ub)
+            ub_c = np.clip(x_c + new_half, bounds.lb, bounds.ub)
+            centres.append(scipy.optimize.Bounds(lb=lb_c, ub=ub_c))
+
+        current_starts = max(top_k, current_starts // 2)
+
+    # Polish: one final tight optimisation from the global best point
+    print(f"\n── Polish  (tol={polish_tol}) from global best logL={global_best_ll:.4f} ──")
+    polished = find_mle(
+        log_likelihood_fn, global_best_result.x, bounds,
+        tol=polish_tol, maxiter=maxiter,
+        use_jax_grad=use_jax_grad, verbose=False, method=method,
+    )
+    ll_polished = float(log_likelihood_fn(polished.x))
+    if ll_polished >= global_best_ll:
+        global_best_result = polished
+        global_best_ll = ll_polished
+    print(f"  polished logL={ll_polished:.4f}  (Δ={ll_polished - global_best_ll:.6f})")
+
+    print(f"\n── Final  global best logL={global_best_ll:.4f} ─────────────────────────────────")
+    return global_best_result
 
 
 # ---------------------------------------------------------------------------
