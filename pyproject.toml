@@ -32,6 +32,8 @@ dependencies = [
 	"scipy >=1.8.0",
 	"segwo>=1.2.0",
 	"omegaconf>=2.3.0",
+	"jax>=0.10.0",
+	"corner>=2.2.3",
 ]
 
 [project.optional-dependencies]

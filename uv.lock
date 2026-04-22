@@ -1169,8 +1169,10 @@ name = "lisa-noise"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [
+    { name = "corner" },
     { name = "eryn" },
     { name = "h5py" },
+    { name = "jax" },
     { name = "matplotlib" },
     { name = "mojito" },
     { name = "mojito-processor" },
@@ -1207,10 +1209,12 @@ modelled = [
 [package.metadata]
 requires-dist = [
     { name = "bilby", marker = "extra == 'extras'" },
+    { name = "corner", specifier = ">=2.2.3" },
     { name = "eryn" },
     { name = "furo", marker = "extra == 'docs'" },
     { name = "genbadge", extras = ["coverage"], marker = "extra == 'docs'" },
     { name = "h5py" },
+    { name = "jax", specifier = ">=0.10.0" },
     { name = "jax", marker = "extra == 'dev'" },
     { name = "matplotlib" },
     { name = "mojito" },
