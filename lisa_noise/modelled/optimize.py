@@ -51,6 +51,7 @@ import scipy.optimize
 try:
     import jax
     import jax.numpy as jnp
+
     jax.config.update("jax_enable_x64", True)
     _JAX_AVAILABLE = True
 except ImportError:
@@ -59,6 +60,7 @@ except ImportError:
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
 
 def _try_build_jax_grad(
     log_likelihood_fn: Callable,
@@ -113,6 +115,7 @@ def _build_options(method: str, tol: float, maxiter: int, verbose: bool) -> dict
 # ---------------------------------------------------------------------------
 # Bounds construction
 # ---------------------------------------------------------------------------
+
 
 def build_bounds(
     knots: dict,
@@ -190,6 +193,7 @@ def build_bounds(
 # MLE / MAP optimisation
 # ---------------------------------------------------------------------------
 
+
 def find_mle(
     log_likelihood_fn: Callable[[np.ndarray], float],
     x0: np.ndarray,
@@ -264,12 +268,16 @@ def find_mle(
     jax_grad_fn = _try_build_jax_grad(log_likelihood_fn, x0) if use_jax_grad else None
 
     if jax_grad_fn is not None:
+
         def objective(x: np.ndarray) -> tuple:
             return jax_grad_fn(x)
+
         jac: bool | str = True
     else:
+
         def objective(x: np.ndarray) -> float:  # type: ignore[misc]
             return float(-log_likelihood_fn(x))
+
         jac = "3-point"
 
     opts = _build_options(method, tol, maxiter, verbose)
@@ -364,9 +372,14 @@ def find_mle_from_prior(
     for start in range(1, n_starts + 1):
         x0 = rng.uniform(bounds.lb, bounds.ub)
         result = find_mle(
-            log_likelihood_fn, x0, bounds,
-            tol=tol, maxiter=maxiter,
-            use_jax_grad=use_jax_grad, verbose=verbose, method=method,
+            log_likelihood_fn,
+            x0,
+            bounds,
+            tol=tol,
+            maxiter=maxiter,
+            use_jax_grad=use_jax_grad,
+            verbose=verbose,
+            method=method,
         )
         ll = float(log_likelihood_fn(result.x))
         log_likelihoods.append(ll)
@@ -375,8 +388,14 @@ def find_mle_from_prior(
             best_ll = ll
             best_result = result
 
-        status = "OK" if (result.success and result.nit > 1) else ("silent" if result.nit <= 1 else "failed")
-        print(f"  start {start:>{len(str(n_starts))}}/{n_starts}  logL={ll:>14.4f}  nit={result.nit:>4}  [{status}]")
+        status = (
+            "OK"
+            if (result.success and result.nit > 1)
+            else ("silent" if result.nit <= 1 else "failed")
+        )
+        print(
+            f"  start {start:>{len(str(n_starts))}}/{n_starts}  logL={ll:>14.4f}  nit={result.nit:>4}  [{status}]"
+        )
 
     print(f"  best logL={best_ll:.4f}  (start {int(np.argmax(log_likelihoods)) + 1})")
     return best_result
@@ -495,9 +514,14 @@ def find_mle_iterative(
                 abs_start += 1
                 x0 = rng.uniform(centre_bounds.lb, centre_bounds.ub)
                 result = find_mle(
-                    log_likelihood_fn, x0, centre_bounds,
-                    tol=tol, maxiter=maxiter,
-                    use_jax_grad=use_jax_grad, verbose=False, method=method,
+                    log_likelihood_fn,
+                    x0,
+                    centre_bounds,
+                    tol=tol,
+                    maxiter=maxiter,
+                    use_jax_grad=use_jax_grad,
+                    verbose=False,
+                    method=method,
                 )
                 ll = float(log_likelihood_fn(result.x))
                 round_results.append((ll, result))
@@ -507,8 +531,10 @@ def find_mle_iterative(
                     global_best_ll = ll
                     global_best_result = result
 
-                status = "OK" if _is_converged(result) else (
-                    "silent" if result.nit <= 1 else "failed"
+                status = (
+                    "OK"
+                    if _is_converged(result)
+                    else ("silent" if result.nit <= 1 else "failed")
                 )
                 print(
                     f"  start {abs_start:>{w}}/{total_starts}  "
@@ -533,7 +559,7 @@ def find_mle_iterative(
         pool_sorted = sorted(pool, key=lambda t: t[0], reverse=True)
         top_centres = pool_sorted[:top_k]
 
-        new_half = (bounds.ub - bounds.lb) / 2.0 * (zoom_factor ** round_idx)
+        new_half = (bounds.ub - bounds.lb) / 2.0 * (zoom_factor**round_idx)
         centres = []
         for ll_c, r_c in top_centres:
             x_c = r_c.x
@@ -544,11 +570,18 @@ def find_mle_iterative(
         current_starts = max(top_k, current_starts // 2)
 
     # Polish: one final tight optimisation from the global best point
-    print(f"\n── Polish  (tol={polish_tol}) from global best logL={global_best_ll:.4f} ──")
+    print(
+        f"\n── Polish  (tol={polish_tol}) from global best logL={global_best_ll:.4f} ──"
+    )
     polished = find_mle(
-        log_likelihood_fn, global_best_result.x, bounds,
-        tol=polish_tol, maxiter=maxiter,
-        use_jax_grad=use_jax_grad, verbose=False, method=method,
+        log_likelihood_fn,
+        global_best_result.x,
+        bounds,
+        tol=polish_tol,
+        maxiter=maxiter,
+        use_jax_grad=use_jax_grad,
+        verbose=False,
+        method=method,
     )
     ll_polished = float(log_likelihood_fn(polished.x))
     if ll_polished >= global_best_ll:
@@ -556,13 +589,16 @@ def find_mle_iterative(
         global_best_ll = ll_polished
     print(f"  polished logL={ll_polished:.4f}  (Δ={ll_polished - global_best_ll:.6f})")
 
-    print(f"\n── Final  global best logL={global_best_ll:.4f} ─────────────────────────────────")
+    print(
+        f"\n── Final  global best logL={global_best_ll:.4f} ─────────────────────────────────"
+    )
     return global_best_result
 
 
 # ---------------------------------------------------------------------------
 # Uncertainty quantification at the MLE
 # ---------------------------------------------------------------------------
+
 
 def compute_fisher(
     log_likelihood_fn: Callable[[np.ndarray], float],
@@ -597,7 +633,9 @@ def compute_fisher(
     computed via forward-over-reverse mode differentiation.
     """
     if not _JAX_AVAILABLE:
-        raise ImportError("JAX is required for compute_fisher. Install it with: uv add jax")
+        raise ImportError(
+            "JAX is required for compute_fisher. Install it with: uv add jax"
+        )
 
     x = jnp.asarray(x_mle, dtype=jnp.float64)
     hess = jax.hessian(lambda p: -log_likelihood_fn(p))(x)

@@ -1,6 +1,7 @@
 """
 Write LISA noise estimation results to HDF5 files.
 """
+
 from __future__ import annotations
 
 import numpy as np
