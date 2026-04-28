@@ -50,6 +50,7 @@ def find_mle(
     maxiter: int = 2000,
     verbose: bool = False,
     x_ref: np.ndarray | None = None,
+    objective: Callable | None = None,
 ) -> MLEResult:
     """Single-start MLE via L-BFGS-B. Good for warm-starting from a previous segment.
 
