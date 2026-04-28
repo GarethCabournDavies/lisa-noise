@@ -18,7 +18,7 @@ def write_mle(
     segment: str = "segment0",
     science_band: tuple = (1e-4, 1e-1),
 ) -> None:
-    """Write MLE results to an HDF5 file.
+    """Write MLE results to an HDF5 file. WILL REFACTOR INTO PIPELINE LATER
 
     Parameters
     ----------
