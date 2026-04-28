@@ -8,6 +8,8 @@ import scipy.optimize
 
 jax.config.update("jax_enable_x64", True)
 
+Bounds = tuple[np.ndarray, np.ndarray]  # (lb, ub)
+
 
 @dataclass(frozen=True)
 class MLEResult:
@@ -38,106 +40,6 @@ def _jax_objective(log_likelihood_fn: Callable) -> Callable:
         return float(v), np.asarray(g, dtype=np.float64)
 
     return objective
-
-
-Bounds = tuple[np.ndarray, np.ndarray]  # (lb, ub)
-
-
-def find_mle(
-    log_likelihood_fn: Callable,
-    x0: np.ndarray,
-    bounds: Bounds,
-    tol: float = 1e-8,
-    maxiter: int = 2000,
-) -> MLEResult:
-    """Single-start MLE via L-BFGS-B. Good for warm-starting from a previous segment.
-    Args
-    ----------
-    log_likelihood_fn: Callable
-        A function that takes a parameter vector and returns the log-likelihood.
-    x0: np.ndarray
-        Initial guess for the MLE.
-    bounds: Bounds
-        Tuple of (lower_bounds, upper_bounds) for the parameters.
-    tol: float
-        Tolerance for convergence (gradient norm).
-    maxiter: int
-        Maximum number of iterations for the optimiser.
-    Returns
-    ----------
-    MLEResult"""
-    lb, ub = bounds
-    r = scipy.optimize.minimize(
-        _jax_objective(log_likelihood_fn),
-        np.asarray(x0, dtype=np.float64),
-        jac=True,
-        method="L-BFGS-B",
-        bounds=scipy.optimize.Bounds(lb=lb, ub=ub),
-        options={"maxiter": maxiter, "gtol": tol},
-    )
-    return MLEResult._from_scipy(r)
-
-
-def find_mle_multistart(
-    log_likelihood_fn: Callable,
-    bounds: Bounds,
-    *,
-    n_starts: int = 100,
-    rng: np.random.Generator | None = None,
-    tol: float = 1e-8,
-    polish_tol: float = 1e-14,
-    maxiter: int = 2000,
-) -> MLEResult:
-    """MLE from n_starts random prior draws; polishes the best result at tight tolerance.
-     Args
-    ----------
-    log_likelihood_fn: Callable
-        A function that takes a parameter vector and returns the log-likelihood.
-    bounds: Bounds
-        Tuple of (lower_bounds, upper_bounds) for the parameters.
-    n_starts: int
-        Number of random initial points to try.
-    rng: np.random.Generator | None
-        Optional random number generator for reproducibility. If None, a new generator is created.
-    tol: float
-        Tolerance for convergence (gradient norm) in the initial multistart phase.
-    polish_tol: float
-        Tolerance for convergence in the final polishing phase.
-    maxiter: int
-        Maximum number of iterations for the optimiser in both phases.
-    Returns
-    ----------
-    MLEResult"""
-    if rng is None:
-        rng = np.random.default_rng()
-    lb, ub = bounds
-    objective = _jax_objective(log_likelihood_fn)
-    sci_bounds = scipy.optimize.Bounds(lb=lb, ub=ub)
-    opts = {"maxiter": maxiter, "gtol": tol}
-    best: MLEResult | None = None
-    for x0 in rng.uniform(lb, ub, size=(n_starts, len(lb))):
-        r = MLEResult._from_scipy(
-            scipy.optimize.minimize(
-                objective,
-                x0.astype(np.float64),
-                jac=True,
-                method="L-BFGS-B",
-                bounds=sci_bounds,
-                options=opts,
-            )
-        )
-        if best is None or r.log_likelihood > best.log_likelihood:
-            best = r
-    return MLEResult._from_scipy(
-        scipy.optimize.minimize(
-            objective,
-            best.x,
-            jac=True,
-            method="L-BFGS-B",
-            bounds=sci_bounds,
-            options={"maxiter": maxiter, "gtol": polish_tol},
-        )
-    )
 
 
 def find_mle_zoom(
@@ -232,20 +134,3 @@ def find_mle_zoom(
             options={"maxiter": maxiter, "gtol": polish_tol},
         )
     )
-
-
-def compute_fisher(log_likelihood_fn: Callable, x_mle: np.ndarray) -> np.ndarray:
-    """Fisher information I(θ) = -∂²ℓ/∂θ² at the MLE. Inverse gives Laplace covariance.
-    Args
-    ----------
-    log_likelihood_fn: Callable
-        A function that takes a parameter vector and returns the log-likelihood.
-    x_mle: np.ndarray
-        The parameter vector at which to compute the Fisher information (e.g., the MLE).
-    Returns
-    ----------
-    np.ndarray
-        The Fisher information matrix evaluated at x_mle.
-    """
-    x = jnp.asarray(x_mle, dtype=jnp.float64)
-    return np.asarray(jax.hessian(lambda p: -log_likelihood_fn(p))(x), dtype=np.float64)
