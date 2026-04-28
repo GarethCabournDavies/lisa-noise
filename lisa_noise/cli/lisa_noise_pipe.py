@@ -43,10 +43,9 @@ def cmd_collect(args: argparse.Namespace) -> None:
     return None
 
 
-SCHEDULERS = ["condor", "slurm"]
-
-
 def main() -> None:
+    SCHEDULERS = ["condor", "slurm"]
+
     parser = argparse.ArgumentParser(
         prog="lisa-noise-pipe",
         description="LISA noise pipeline orchestrator.",

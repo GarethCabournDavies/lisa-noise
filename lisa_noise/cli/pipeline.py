@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 import numpy as np
-
-from eryn.backends import HDFBackend
-from eryn.ensemble import EnsembleSampler
 
 from MojitoProcessor.io.read import load_file
 
@@ -17,6 +13,7 @@ from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
 from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.sampler.priors import build_priors
+from lisa_noise.inference import Inference
 from omegaconf import DictConfig
 
 from lisa_noise.config import load_config
@@ -80,20 +77,30 @@ class Pipeline:
         self.setup_model()
         self._apply_jax()
         self._setup_likelihood()
+        self._inference = Inference.from_config(self.config)
 
-    def run(self) -> None:
-        """Build the sampler using the Sampler interface."""
-        from lisa_noise.sampler import Sampler
-
-        self._sampler = Sampler(
-            self._log_likelihood,
-            self._priors,
-            **getattr(self, "_sampler_kwargs", {}),
+    def run(self) -> Any:
+        """Run the configured inference backend."""
+        print(
+            f"[segment {self.config.segment_idx}] Running inference "
+            f"({self._inference.method})"
         )
-
-        print(f"[segment {self.config.segment_idx}] Running sampler")
-        self._sampler.run_sampler()
-        print(f"[segment {self.config.segment_idx}] Sampling complete")
+        self.inference_result = self._inference.run(
+            log_likelihood=self._log_likelihood,
+            priors=self._priors,
+            x0=getattr(self, "_x0", None),
+            freq_sci=self._freq_sci,
+            data_arr=self._data_arr,
+            model=self._model,
+            N=self._N,
+            delta_t=self._delta_t,
+            mask=getattr(self, "_mask", None),
+            xp=self._xp,
+            sampler_kwargs=getattr(self, "_sampler_kwargs", {}),
+            mle_kwargs=getattr(self, "_mle_kwargs", {}),
+        )
+        print(f"[segment {self.config.segment_idx}] Inference complete")
+        return self.inference_result
 
     def save(self) -> None:
         """Compute and save the posterior PSD summary."""
@@ -130,53 +137,6 @@ class ModelledPipeline(Pipeline):
         self._mask = build_likelihood_mask(self._freq_sci, C_init)
         self._priors, self._ndim = build_priors(knots)
         self._knots = knots
-
-    def run(self) -> tuple[EnsembleSampler, Any]:
-        """sampler THIS IS TEMPORARY AS SAMPLER INTERFACE WILL REPLACE IT
-
-        Returns
-        -------
-        sampler : EnsembleSampler
-            Configured sampler ready for :meth:`run_mcmc`.
-        start_params : ndarray
-            Initial walker positions (resumed or freshly drawn).
-        """
-        os.makedirs(self.config.segment_dir, exist_ok=True)
-
-        if self.config.overwrite and os.path.exists(self.config.samples_file):
-            os.remove(self.config.samples_file)
-
-        backend = HDFBackend(self.config.samples_file)
-
-        if backend.initialized:
-            start_params = backend.get_last_sample()
-        else:
-            rng = np.random.default_rng(self.config.seed + self.config.segment_idx)
-            start_params = np.tile(
-                self._priors.rvs(size=self.config.n_walkers, random_state=rng),
-                (self.config.n_temps, 1, 1),
-            )
-
-        self._sampler = EnsembleSampler(
-            self.config.n_walkers,
-            self._ndim,
-            self._log_likelihood,
-            self._priors,
-            args=[self._freq_sci, self._data_arr, self._model, self._N, self._delta_t],
-            kwargs={"mask": self._mask, "xp": self._xp},
-            backend=backend,
-            tempering_kwargs=dict(ntemps=self.config.n_temps),
-        )
-
-        self._backend = backend
-
-        print(f"[segment {self.config.segment_idx}] Running MCMC")
-
-        self._sampler.run_mcmc(start_params, self.config.n_steps, burn=0, progress=True)
-
-        print(
-            f"[segment {self.config.segment_idx}] Chain saved → {self.config.samples_file}"
-        )
 
     def save(self) -> None:
         """save the covariance and posteirors samples from this segment."""
