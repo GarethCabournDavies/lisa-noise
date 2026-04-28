@@ -8,7 +8,7 @@ version = "0.0.1"
 authors = [
 	{ name = "Charlie Hoy", email = "charlie.hoy@ligo.org" },
 	{ name = "Ollie Burke", email = "ollie.burke@glasgow.ac.uk" },
-	{ name = "Joe Bailey", email = "joe.bailey@glasgow.ac.uk" },
+	{ name = "Joe Bayley", email = "joseph.bayley@glasgow.ac.uk" },
 ]
 description = "Python package to estimate the noise properties of the Laser Interferometer Space Antenna observatory"
 readme = "README.md"
@@ -30,13 +30,14 @@ dependencies = [
 	"matplotlib",
 	"numpy >=1.15.4",
 	"scipy >=1.8.0",
-	"segwo>=1.2.0",
 	"omegaconf>=2.3.0",
+	"corner>=2.2.3",
 ]
 
 [project.optional-dependencies]
 modelled = [
-	"segwo"
+	"segwo>=1.2.0",
+	"jax>=0.10.0",
 ]
 extras = [
         "bilby",
@@ -56,6 +57,7 @@ dev = [
 	"pytest",
 	"pytest-cov",
 	"jax",
+	"segwo>=1.2.0",
 ]
 
 [project.scripts]

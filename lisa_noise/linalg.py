@@ -59,7 +59,6 @@ def _inverse_and_logdet_3x3(cov: Array, xp: Any = np) -> tuple[Array, Array]:
         )
         .reshape(3, 3, -1)
         .transpose(2, 0, 1)
-        .copy()
-    )  # (N_f, 3, 3)
+    )
 
     return inv, log_det
