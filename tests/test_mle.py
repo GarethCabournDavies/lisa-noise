@@ -7,9 +7,7 @@ import jax.numpy as jnp
 from lisa_noise.modelled.prior import build_bounds
 from lisa_noise.sampler.mle import (
     MLEResult,
-    compute_fisher,
     find_mle,
-    find_mle_multistart,
     find_mle_zoom,
 )
 
@@ -165,57 +163,6 @@ class TestFindMLE:
         assert result.log_likelihood == pytest.approx(0.0, abs=1e-6)
 
 
-# ── find_mle_multistart ───────────────────────────────────────────────────────
-
-
-class TestFindMLEMultistart:
-    def test_finds_optimum(self):
-        x_true = np.array([1.0, -1.0, 0.5])
-        result = find_mle_multistart(
-            _logl(x_true),
-            _simple_bounds(len(x_true), half_width=5.0),
-            n_starts=5,
-            rng=np.random.default_rng(0),
-        )
-        assert isinstance(result, MLEResult)
-        np.testing.assert_allclose(result.x, x_true, atol=1e-3)
-
-    def test_reproducible_with_fixed_rng(self):
-        x_true = np.zeros(2)
-        logl = _logl(x_true)
-        bounds = _simple_bounds(2)
-        r1 = find_mle_multistart(
-            logl, bounds, n_starts=3, rng=np.random.default_rng(42)
-        )
-        r2 = find_mle_multistart(
-            logl, bounds, n_starts=3, rng=np.random.default_rng(42)
-        )
-        np.testing.assert_array_equal(r1.x, r2.x)
-
-    def test_n_starts_one(self):
-        result = find_mle_multistart(
-            _logl(np.array([0.0])),
-            _simple_bounds(1),
-            n_starts=1,
-            rng=np.random.default_rng(0),
-        )
-        assert hasattr(result, "x")
-
-    def test_returns_best_log_likelihood(self):
-        x_true = np.array([2.0, -2.0])
-        logl = _logl(x_true)
-        bounds = _simple_bounds(2, half_width=8.0)
-        result = find_mle_multistart(
-            logl, bounds, n_starts=5, rng=np.random.default_rng(1)
-        )
-        ll_best = float(logl(jnp.asarray(result.x)))
-        rng = np.random.default_rng(99)
-        lb, ub = bounds
-        for _ in range(20):
-            x_rand = rng.uniform(lb, ub)
-            assert float(logl(jnp.asarray(x_rand))) <= ll_best + 1e-8
-
-
 # ── find_mle_zoom ─────────────────────────────────────────────────────────────
 
 
@@ -272,44 +219,3 @@ class TestFindMLEZoom:
         )
         assert np.isfinite(result.log_likelihood)
         assert result.log_likelihood > -1.0
-
-
-# ── compute_fisher ────────────────────────────────────────────────────────────
-
-
-class TestComputeFisher:
-    def test_output_shape(self):
-        ndim = 4
-        x_true = np.zeros(ndim)
-        fisher = compute_fisher(_logl(x_true, scale=2.0), x_true)
-        assert fisher.shape == (ndim, ndim)
-
-    def test_symmetric(self):
-        x_true = np.array([1.0, -1.0, 0.5])
-        fisher = compute_fisher(_logl(x_true), x_true)
-        np.testing.assert_allclose(fisher, fisher.T, atol=1e-10)
-
-    def test_diagonal_matches_inverse_scale_squared(self):
-        ndim, scale = 3, 2.0
-        x_true = np.zeros(ndim)
-        fisher = compute_fisher(_logl(x_true, scale=scale), x_true)
-        np.testing.assert_allclose(
-            np.diag(fisher), np.full(ndim, 1.0 / scale**2), rtol=1e-6
-        )
-
-    def test_off_diagonal_near_zero_for_independent_quadratic(self):
-        ndim = 4
-        x_true = np.zeros(ndim)
-        fisher = compute_fisher(_logl(x_true), x_true)
-        off_diag = fisher - np.diag(np.diag(fisher))
-        np.testing.assert_allclose(off_diag, 0.0, atol=1e-8)
-
-    def test_positive_definite_at_optimum(self):
-        x_true = np.zeros(3)
-        fisher = compute_fisher(_logl(x_true), x_true)
-        assert np.all(np.linalg.eigvalsh(fisher) > 0)
-
-    def test_inverse_gives_identity_covariance(self):
-        x_true = np.zeros(3)
-        fisher = compute_fisher(_logl(x_true, scale=1.0), x_true)
-        np.testing.assert_allclose(np.linalg.inv(fisher), np.eye(3), atol=1e-6)

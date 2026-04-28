@@ -1,8 +1,9 @@
 import jax
+import jax.numpy as jnp
 import numpy as np
 from typing import Callable
 
-import jax.numpy as jnp
+jax.config.update("jax_enable_x64", True)
 
 
 # Licensed under an apache style license -- see LICENSE.md
