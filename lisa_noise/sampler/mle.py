@@ -42,6 +42,74 @@ def _jax_objective(log_likelihood_fn: Callable) -> Callable:
     return objective
 
 
+def find_mle(
+    log_likelihood_fn: Callable,
+    x0: np.ndarray,
+    bounds: Bounds,
+    tol: float = 1e-8,
+    maxiter: int = 2000,
+    verbose: bool = False,
+    x_ref: np.ndarray | None = None,
+) -> MLEResult:
+    """Single-start MLE via L-BFGS-B. Good for warm-starting from a previous segment.
+
+    If x_ref is provided and the primary result has lower log-likelihood than
+    log_likelihood_fn(x_ref), the optimiser re-runs from x_ref automatically.
+
+    Args
+    ----------
+    log_likelihood_fn : Callable
+        A function that takes a parameter vector and returns the log-likelihood.
+    x0 : np.ndarray
+        Initial guess for the optimiser.
+    bounds : Bounds
+        Tuple of (lower_bounds, upper_bounds) for the parameters.
+    tol : float
+        Gradient-norm tolerance for convergence.
+    maxiter : int
+        Maximum number of iterations.
+    verbose : bool
+        If True, print L-BFGS-B progress to stdout.
+    x_ref : np.ndarray or None
+        Optional reference point. If the result is worse than logL(x_ref),
+        the optimiser re-runs from x_ref.
+    Returns
+    ----------
+    MLEResult
+    """
+    lb, ub = bounds
+    objective = _jax_objective(log_likelihood_fn)
+    sci_bounds = scipy.optimize.Bounds(lb=lb, ub=ub)  # type: ignore[arg-type]
+    opts = {"maxiter": maxiter, "gtol": tol, "iprint": 1 if verbose else -1}
+
+    r = MLEResult._from_scipy(
+        scipy.optimize.minimize(
+            objective,
+            np.asarray(x0, dtype=np.float64),
+            jac=True,
+            method="L-BFGS-B",
+            bounds=sci_bounds,
+            options=opts,
+        )
+    )
+
+    if x_ref is not None:
+        ll_ref = float(log_likelihood_fn(jnp.asarray(x_ref, dtype=jnp.float64)))
+        if r.log_likelihood < ll_ref:
+            r = MLEResult._from_scipy(
+                scipy.optimize.minimize(
+                    objective,
+                    np.asarray(x_ref, dtype=np.float64),
+                    jac=True,
+                    method="L-BFGS-B",
+                    bounds=sci_bounds,
+                    options=opts,
+                )
+            )
+
+    return r
+
+
 def find_mle_zoom(
     log_likelihood_fn: Callable,
     bounds: Bounds,
