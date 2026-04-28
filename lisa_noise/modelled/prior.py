@@ -59,7 +59,7 @@ def build_priors(
     prior_width_subdominant=4.0,
 ):
     """WILL NEED REFACTOR LATER TO WORK WITH GENERIC SAMPLER
-    
+
     Build frequency-dependent uniform priors for the fitted spline knots.
 
     Below the crossover frequency TMA noise dominates, so TMA knots get the

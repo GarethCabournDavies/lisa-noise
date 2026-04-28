@@ -57,6 +57,7 @@ dev = [
 	"pytest",
 	"pytest-cov",
 	"jax",
+	"segwo>=1.2.0",
 ]
 
 [project.scripts]
