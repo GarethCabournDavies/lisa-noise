@@ -8,7 +8,7 @@ version = "0.0.1"
 authors = [
 	{ name = "Charlie Hoy", email = "charlie.hoy@ligo.org" },
 	{ name = "Ollie Burke", email = "ollie.burke@glasgow.ac.uk" },
-	{ name = "Joe Bayley", email = "joe.bayley@glasgow.ac.uk" },
+	{ name = "Joe Bayley", email = "joseph.bayley@glasgow.ac.uk" },
 ]
 description = "Python package to estimate the noise properties of the Laser Interferometer Space Antenna observatory"
 readme = "README.md"
