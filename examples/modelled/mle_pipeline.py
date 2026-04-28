@@ -39,7 +39,8 @@ from mojito_processing_config import processing_config  # noqa: E402
 from lisa_noise.modelled.compute_covariance import TDI2NoiseModel  # noqa: E402
 from lisa_noise.modelled.knots import build_knots  # noqa: E402
 from lisa_noise.modelled.mask import build_likelihood_mask  # noqa: E402
-from lisa_noise.modelled.optimize import build_bounds, find_mle_iterative  # noqa: E402
+from lisa_noise.sampler.mle import find_mle_zoom  # noqa: E402
+from lisa_noise.modelled.prior import build_bounds  # noqa: E402 # noqa: E402
 from lisa_noise.likelihood.likelihood import log_likelihood  # noqa: E402
 from lisa_noise.io.write import write_mle  # noqa: E402
 from lisa_noise.spline import eval_spline_from_basis  # noqa: E402
@@ -135,8 +136,9 @@ bounds, x0_parametric = build_bounds(
     prior_width_dominant=PRIOR_WIDTH,
     prior_width_subdominant=PRIOR_WIDTH,
 )
+lb, ub = bounds
 rng = np.random.default_rng()
-x_draw = rng.uniform(bounds.lb, bounds.ub)
+x_draw = rng.uniform(lb, ub)
 
 # ── Shared spline infrastructure ──────────────────────────────────────────────
 CENTRAL_FREQ = data["metadata"]["laser_frequency"]
@@ -279,7 +281,7 @@ print(f"Saved {_spline_prior_path}")
 print("Running MLE optimisation (L-BFGS-B + JAX gradients)…")
 
 t_start = time.perf_counter()
-result = find_mle_iterative(
+result = find_mle_zoom(
     logl, bounds, n_rounds=3, n_starts=100, zoom_factor=0.5, top_k=3, tol=1e-12
 )
 t_mle = time.perf_counter() - t_start
@@ -287,12 +289,10 @@ t_mle = time.perf_counter() - t_start
 x_mle = result.x
 ll_mle = float(logl(jnp.asarray(x_mle)))
 
-print(f"MLE converged: {result.success}  ({result.nit} iterations, {t_mle:.1f} s)")
+print(f"MLE converged: {result.converged}  ({result.nit} iterations, {t_mle:.1f} s)")
 print(
     f"Log-likelihood at MLE: {ll_mle:.4f}  (seed: {ll_seed:.4f}, Δ={ll_mle - ll_seed:.4f})"
 )
-if not result.success:
-    print(f"  Optimiser message: {result.message}")
 
 # ── Parameter table ──────────────────────────────────────────────────────────
 print("\nParameter estimates (log₁₀ PSD values):")
@@ -312,7 +312,7 @@ write_mle(
     _output_path,
     x_mle,
     knots,
-    converged=result.success,
+    converged=result.converged,
     n_iter=result.nit,
     segment="segment0",
     science_band=SCIENCE_BAND,
