@@ -1,21 +1,17 @@
 # Licensed under an apache style license -- see LICENSE.md
-
 from __future__ import annotations
-
+import os
 from typing import Any
-
 import numpy as np
-
 from MojitoProcessor.io.read import load_file
-
 from lisa_noise.likelihood.likelihood import log_likelihood
 from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
 from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask
-from lisa_noise.sampler.priors import build_priors
-from lisa_noise.inference import Inference
+from lisa_noise.modelled.prior import build_bounds
+from lisa_noise.inference import Inference, InferenceMetadata
+from lisa_noise.io.write import write_inference_result
 from omegaconf import DictConfig
-
 from lisa_noise.config import load_config
 
 _PIPELINE_TYPES: dict[str, type[Pipeline]] = {}
@@ -87,8 +83,9 @@ class Pipeline:
         )
         self.inference_result = self._inference.run(
             log_likelihood=self._log_likelihood,
-            priors=self._priors,
             x0=getattr(self, "_x0", None),
+            bounds=getattr(self, "_bounds", None),
+            param_names=getattr(self, "_param_names", None),
             freq_sci=self._freq_sci,
             data_arr=self._data_arr,
             model=self._model,
@@ -96,15 +93,25 @@ class Pipeline:
             delta_t=self._delta_t,
             mask=getattr(self, "_mask", None),
             xp=self._xp,
-            sampler_kwargs=getattr(self, "_sampler_kwargs", {}),
             mle_kwargs=getattr(self, "_mle_kwargs", {}),
+            sampler_kwargs=getattr(self, "_sampler_kwargs", {}),
         )
         print(f"[segment {self.config.segment_idx}] Inference complete")
         return self.inference_result
 
     def save(self) -> None:
-        """Compute and save the posterior PSD summary."""
-        raise NotImplementedError
+        """Save unified inference result for this segment."""
+        output_file = getattr(self.config, "result_file", None) or getattr(
+            self.config, "samples_file", None
+        )
+        if output_file is None:
+            output_file = (
+                f"{self.config.segment_dir}/segment_{self.config.segment_idx}.h5"
+            )
+        output_dir = os.path.dirname(output_file)
+        if output_dir:
+            os.makedirs(output_dir, exist_ok=True)
+        write_inference_result(output_file, self._metadata, self.inference_result)
 
 
 class ModelledPipeline(Pipeline):
@@ -135,12 +142,28 @@ class ModelledPipeline(Pipeline):
         )
         C_init = self._model(self._freq_sci, self._x0)
         self._mask = build_likelihood_mask(self._freq_sci, C_init)
-        self._priors, self._ndim = build_priors(knots)
         self._knots = knots
+        self._bounds, _ = build_bounds(knots)
 
-    def save(self) -> None:
-        """save the covariance and posteirors samples from this segment."""
-        return None
+        n_tma = int((~tma["ghost_mask"]).sum())
+        n_oms = int((~oms["ghost_mask"]).sum())
+        self._param_names = [f"tma_{idx}" for idx in range(n_tma)] + [
+            f"oms_{idx}" for idx in range(n_oms)
+        ]
+        self._metadata = InferenceMetadata(
+            model="modelled",
+            segment_idx=int(self.config.segment_idx),
+            science_band=[
+                float(self.config.science_band[0]),
+                float(self.config.science_band[1]),
+            ],
+            knots={
+                "tma_freq": tma["freq"].tolist(),
+                "tma_ghost_mask": tma["ghost_mask"].astype(int).tolist(),
+                "oms_freq": oms["freq"].tolist(),
+                "oms_ghost_mask": oms["ghost_mask"].astype(int).tolist(),
+            },
+        )
 
 
 class UnmodelledPipeline(Pipeline):
