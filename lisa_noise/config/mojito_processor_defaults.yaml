@@ -1,0 +1,31 @@
+
+# ── MojitoProcessor processing defaults ───────────────────────────────────────
+# All keys live under `processing:` so this file can be merged with other
+# config files via OmegaConf.merge without namespace collisions.
+
+processing:
+  channels: ["X", "Y", "Z"]
+
+  downsample_kwargs:
+    target_fs: 4.0        # Hz — native sampling rate of the L1 file (no downsampling)
+    kaiser_window: 31.0   # Kaiser window beta (unused at native rate)
+
+  filter_kwargs:
+    highpass_cutoff: 5.0e-6  # Hz — high-pass only; removes DC drift
+    order: 2                  # Butterworth filter order
+    # No lowpass_cutoff — science-band FFT crop handles frequency restriction.
+    # A low-pass at ~0.16 Hz (even order-2 Butterworth) has a gradual roll-off
+    # that leaks power into the science band [1e-4, 0.1 Hz] and biases the
+    # Whittle likelihood.
+
+  trim_kwargs:
+    fraction: 0.02  # fraction trimmed from each end
+
+  truncate_kwargs:
+    days: 7.0  # segment length in days
+
+  window_kwargs:
+    window: "tukey"
+    alpha: 0.025  # taper fraction — needs to be >= ~0.1 to suppress
+                  # spectral leakage into PSD nulls; 0.0125 (near-
+                  # rectangular) caused severe leakage across nulls.
