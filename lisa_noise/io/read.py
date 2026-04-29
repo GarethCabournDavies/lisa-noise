@@ -8,14 +8,12 @@ import numpy as np
 from MojitoProcessor.io.read import load_file
 from MojitoProcessor.process.sigprocess import process_pipeline
 
-from lisa_noise.modelled.config import processing_config
-
 
 def load_segment(
     data_file: str,
     segment_idx: int,
     science_band: tuple[float, float],
-    processing_overrides: dict | None = None,
+    processing_cfg: dict,
 ):
     """Load, process, and crop a single segment ready for inference.
 
@@ -27,8 +25,10 @@ def load_segment(
         Index of the segment to extract (``segment0``, ``segment1``, …).
     science_band : (f_min, f_max)
         Frequency band in Hz used to crop the FFT output.
-    processing_overrides : dict, optional
-        Nested overrides forwarded to :func:`~lisa_noise.modelled.config.processing_config`.
+    processing_cfg : dict
+        Fully resolved processing kwargs for ``process_pipeline``.
+        Comes from ``config.processing`` after ``load_config`` merges
+        package defaults with any user overrides.
 
     Returns
     -------
@@ -41,8 +41,7 @@ def load_segment(
     """
     raw_data = load_file(data_file, load_days=None)
 
-    cfg = processing_config(overrides=processing_overrides)
-    processed = process_pipeline(raw_data, **cfg)
+    processed = process_pipeline(raw_data, **processing_cfg)
 
     segment_key = f"segment{int(segment_idx)}"
     if segment_key not in processed:
