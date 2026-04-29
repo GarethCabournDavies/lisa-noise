@@ -1,7 +1,6 @@
 from __future__ import annotations
 from typing import Any
 import numpy as np
-from omegaconf import DictConfig, OmegaConf
 from lisa_noise.inference.dataclasses import InferenceData
 
 
@@ -15,20 +14,12 @@ class Inference:
         self.kwargs = kwargs or {}
 
     @classmethod
-    def from_config(
-        cls,
-        config: DictConfig,
-        *,
-        method: str | None = None,
-    ) -> "Inference":
+    def from_config(cls, config: dict[str, Any]) -> "Inference":
         """Create configured inference from a full pipeline config."""
-        selected = OmegaConf.select(config, "inference.method")
-
+        selected = config["inference"]["method"]
         return cls(
             method=selected,
-            kwargs=_to_plain_dict(
-                OmegaConf.select(config, f"inference.{selected}", default={})
-            ),
+            kwargs=config["inference"].get(selected, {}),
         )
 
     def run(self, **kwargs: Any) -> InferenceData:
@@ -76,15 +67,6 @@ class Inference:
         The sampler module is intentionally behind one adapter entry point.
         """
         return NotImplementedError("Sampler backend not yet implemented.")
-
-
-def _to_plain_dict(value: Any) -> dict[str, Any]:
-    """Convert OmegaConf containers to plain dicts."""
-    if value in (None, ""):
-        return {}
-    if isinstance(value, dict):
-        return dict(value)
-    return OmegaConf.to_container(value, resolve=True)  # type: ignore[return-value]
 
 
 def _params_to_dict(params: np.ndarray, names: list[str] | None) -> dict[str, float]:
