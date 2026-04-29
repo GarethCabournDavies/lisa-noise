@@ -1,11 +1,8 @@
 # Licensed under an apache style license -- see LICENSE.md
-
 from __future__ import annotations
-
 import argparse
 import os
 import sys
-
 from lisa_noise.cli.schedulers import build_condor, build_slurm
 from lisa_noise.config import load_config
 
@@ -14,13 +11,13 @@ def cmd_submit(args: argparse.Namespace) -> None:
     """Build DAG and submit files, then optionally submit to the scheduler."""
     config = load_config(args.config)
 
-    n_segments = int(config.general.n_segments)
+    n_segments = int(config["general"]["n_segments"])
     print(f"Found {n_segments} segments.")
 
     if n_segments == 0:
         sys.exit("No segments found — check your config and data file.")
 
-    os.makedirs(config.output.directory, exist_ok=True)
+    os.makedirs(config["output"]["directory"], exist_ok=True)
 
     if args.scheduler == "condor":
         build_condor(config, args.config, n_segments, submit=args.submit)

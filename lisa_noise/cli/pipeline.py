@@ -11,7 +11,6 @@ from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.modelled.prior import build_bounds
 from lisa_noise.inference import Inference, InferenceMetadata
 from lisa_noise.io.write import write_inference_result
-from omegaconf import DictConfig, OmegaConf
 from lisa_noise.config import load_config
 
 _PIPELINE_TYPES: dict[str, type[Pipeline]] = {}
@@ -20,15 +19,15 @@ _PIPELINE_TYPES: dict[str, type[Pipeline]] = {}
 class Pipeline:
     """Base for single-segment noise pipelines."""
 
-    def __init__(self, config: DictConfig) -> None:
+    def __init__(self, config: dict) -> None:
         self.config = config
 
     @classmethod
     def from_config(cls, config_path: str, segment_idx: int) -> Pipeline:
         """Load config once and return the correct pipeline subclass."""
         config = load_config(config_path)
-        config.segment_idx = segment_idx
-        model_type = config.model
+        config["segment_idx"] = segment_idx
+        model_type = config["model"]
         if model_type not in _PIPELINE_TYPES:
             raise ValueError(
                 f"Unknown model type {model_type!r}. Available: {list(_PIPELINE_TYPES)}"
@@ -37,13 +36,7 @@ class Pipeline:
 
     def _load_data(self) -> None:
         """Load and process the Mojito data file."""
-        proc_overrides = (
-            OmegaConf.to_container(  # type: ignore[assignment]
-                OmegaConf.select(self.config, "processing", default={}),
-                resolve=True,
-            )
-            or {}
-        )
+        processing_cfg = self.config["processing"]
         (
             self._freq_sci,
             self._data_arr,
@@ -52,15 +45,15 @@ class Pipeline:
             self._t0,
             self._raw_data,
         ) = load_segment(
-            self.config.data_file,
-            self.config.segment_idx,
-            self.config.science_band,
-            processing_overrides=proc_overrides,
+            self.config["data_file"],
+            self.config["segment_idx"],
+            self.config["science_band"],
+            processing_cfg=processing_cfg,
         )
 
     def _apply_jax(self) -> None:
         """Convert arrays to JAX if configured, otherwise use NumPy."""
-        if self.config.use_jax:
+        if self.config["use_jax"]:
             import jax.numpy as jnp
 
             self._xp = jnp
@@ -78,7 +71,7 @@ class Pipeline:
     def _setup_likelihood(self) -> None:
         """Wrap the log-likelihood with JAX JIT if configured."""
         like_fn = log_likelihood
-        if self.config.use_jax:
+        if self.config["use_jax"]:
             import jax
 
             # 3=model (callable), 4=N (int), 5=delta_t (float)
@@ -96,7 +89,7 @@ class Pipeline:
     def run(self) -> Any:
         """Run the configured inference backend."""
         print(
-            f"[segment {self.config.segment_idx}] Running inference "
+            f"[segment {self.config['segment_idx']}] Running inference "
             f"({self._inference.method})"
         )
         self.inference_result = self._inference.run(
@@ -114,17 +107,15 @@ class Pipeline:
             mle_kwargs=getattr(self, "_mle_kwargs", {}),
             sampler_kwargs=getattr(self, "_sampler_kwargs", {}),
         )
-        print(f"[segment {self.config.segment_idx}] Inference complete")
+        print(f"[segment {self.config['segment_idx']}] Inference complete")
         return self.inference_result
 
     def save(self) -> None:
         """Save unified inference result for this segment."""
-        output_file = getattr(self.config, "result_file", None) or getattr(
-            self.config, "samples_file", None
-        )
+        output_file = self.config.get("result_file") or self.config.get("samples_file")
         if output_file is None:
             output_file = (
-                f"{self.config.segment_dir}/segment_{self.config.segment_idx}.h5"
+                f"{self.config['segment_dir']}/segment_{self.config['segment_idx']}.h5"
             )
         output_dir = os.path.dirname(output_file)
         if output_dir:
@@ -143,7 +134,7 @@ class ModelledPipeline(Pipeline):
 
     def setup_model(self) -> None:
         """Build spline knots, TDI noise model, priors, and mask."""
-        knots = build_knots(self._freq_sci, science_band=self.config.science_band)
+        knots = build_knots(self._freq_sci, science_band=self.config["science_band"])
         self._model = TDI2NoiseModel(
             self._freq_sci,
             self._raw_data,
@@ -161,9 +152,7 @@ class ModelledPipeline(Pipeline):
         C_init = self._model(self._freq_sci, self._x0)
         self._mask = build_likelihood_mask(self._freq_sci, C_init)
         self._knots = knots
-        prior_width = float(
-            OmegaConf.select(self.config, "prior.width_dex", default=20.0)
-        )
+        prior_width = float(self.config["prior"]["width_dex"])
         self._bounds, _ = build_bounds(
             knots,
             prior_width_dominant=prior_width,
@@ -177,10 +166,10 @@ class ModelledPipeline(Pipeline):
         ]
         self._metadata = InferenceMetadata(
             model="modelled",
-            segment_idx=int(self.config.segment_idx),
+            segment_idx=int(self.config["segment_idx"]),
             science_band=[
-                float(self.config.science_band[0]),
-                float(self.config.science_band[1]),
+                float(self.config["science_band"][0]),
+                float(self.config["science_band"][1]),
             ],
             knots={
                 "tma_freq": tma["freq"].tolist(),

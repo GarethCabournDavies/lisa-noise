@@ -1,21 +1,18 @@
 # Licensed under an apache style license -- see LICENSE.md
-
 from __future__ import annotations
-
 import os
 import subprocess
 import sys
-
-from omegaconf import DictConfig
+from typing import Any
 
 
 def build_condor(
-    config: DictConfig, config_path: str, n_segments: int, submit: bool
+    config: dict[str, Any], config_path: str, n_segments: int, submit: bool
 ) -> None:
     """Write Condor submit files and a DAGMan DAG, then optionally submit."""
-    output_dir = str(config.output.directory)
-    condor_memory = str(config.condor.request_memory)
-    condor_cpus = str(config.condor.request_cpus)
+    output_dir = str(config["output"]["directory"])
+    condor_memory = str(config["condor"]["request_memory"])
+    condor_cpus = str(config["condor"]["request_cpus"])
     submit_dir = os.path.join(output_dir, "submit")
     log_dir = os.path.join(output_dir, "logs")
     os.makedirs(submit_dir, exist_ok=True)
@@ -100,7 +97,7 @@ def _build_condor_dag(
 
 
 def build_slurm(
-    config: DictConfig, config_path: str, n_segments: int, submit: bool
+    config: dict[str, Any], config_path: str, n_segments: int, submit: bool
 ) -> None:
     """TODO: Slurm scheduler support."""
     return None
