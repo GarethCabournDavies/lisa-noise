@@ -1,0 +1,336 @@
+# Licensed under an apache style license -- see LICENSE.md
+
+"""Tests for the CLI layer: config loading, DAG/submit file generation, and
+pipeline dispatch. External processes (condor_submit_dag) and pipeline
+internals (data loading, MCMC) are mocked out."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+from omegaconf import OmegaConf
+
+
+# ── Fixtures ──────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def cfg_path(tmp_path):
+    """Minimal config YAML covering all keys accessed by the CLI."""
+    cfg = {
+        "model": "modelled",
+        "general": {"n_segments": 3},
+        "output": {"directory": str(tmp_path / "output")},
+        "condor": {"memory": "4GB"},
+    }
+    path = tmp_path / "config.yaml"
+    OmegaConf.save(OmegaConf.create(cfg), path)
+    return str(path)
+
+
+# ── load_config ───────────────────────────────────────────────────────────────
+
+
+class TestLoadConfig:
+    def test_returns_dictconfig(self, cfg_path):
+        from omegaconf import DictConfig
+
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        assert isinstance(cfg, DictConfig)
+
+    def test_dot_access(self, cfg_path):
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        assert cfg.model == "modelled"
+        assert cfg.general.n_segments == 3
+        assert cfg.condor.memory == "4GB"
+
+    def test_merge_later_overrides(self, tmp_path):
+        from lisa_noise.config import load_config
+
+        base = tmp_path / "base.yaml"
+        override = tmp_path / "override.yaml"
+        OmegaConf.save(OmegaConf.create({"a": 1, "b": 2}), base)
+        OmegaConf.save(OmegaConf.create({"b": 99}), override)
+        cfg = load_config(str(base), str(override))
+        assert cfg.a == 1
+        assert cfg.b == 99
+
+    def test_merge_adds_keys(self, tmp_path):
+        from lisa_noise.config import load_config
+
+        base = tmp_path / "base.yaml"
+        extra = tmp_path / "extra.yaml"
+        OmegaConf.save(OmegaConf.create({"a": 1}), base)
+        OmegaConf.save(OmegaConf.create({"b": 2}), extra)
+        cfg = load_config(str(base), str(extra))
+        assert cfg.a == 1
+        assert cfg.b == 2
+
+
+# ── build_condor ──────────────────────────────────────────────────────────────
+
+
+class TestBuildCondor:
+    def test_writes_all_three_files(self, cfg_path):
+        from lisa_noise.cli.schedulers import build_condor
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        build_condor(cfg, cfg_path, n_segments=3, submit=False)
+
+        submit_dir = Path(cfg.output.directory) / "submit"
+        assert (submit_dir / "run.sub").exists()
+        assert (submit_dir / "collect.sub").exists()
+        assert (submit_dir / "pipeline.dag").exists()
+
+    def test_dag_contains_all_segments(self, cfg_path):
+        from lisa_noise.cli.schedulers import build_condor
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        n = 5
+        build_condor(cfg, cfg_path, n_segments=n, submit=False)
+
+        dag = (Path(cfg.output.directory) / "submit" / "pipeline.dag").read_text()
+        for i in range(n):
+            assert f"segment_{i}" in dag
+
+    def test_dag_has_parent_child_collect(self, cfg_path):
+        from lisa_noise.cli.schedulers import build_condor
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        build_condor(cfg, cfg_path, n_segments=3, submit=False)
+
+        dag = (Path(cfg.output.directory) / "submit" / "pipeline.dag").read_text()
+        assert "PARENT" in dag
+        assert "CHILD collect" in dag
+
+    def test_run_sub_references_config_path_and_segment_var(self, cfg_path):
+        from lisa_noise.cli.schedulers import build_condor
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        build_condor(cfg, cfg_path, n_segments=2, submit=False)
+
+        run_sub = (Path(cfg.output.directory) / "submit" / "run.sub").read_text()
+        assert cfg_path in run_sub
+        assert "$(segment_idx)" in run_sub
+
+    def test_collect_sub_references_config_path(self, cfg_path):
+        from lisa_noise.cli.schedulers import build_condor
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        build_condor(cfg, cfg_path, n_segments=2, submit=False)
+
+        collect_sub = (
+            Path(cfg.output.directory) / "submit" / "collect.sub"
+        ).read_text()
+        assert cfg_path in collect_sub
+
+    def test_no_submit_does_not_call_condor(self, cfg_path):
+        from lisa_noise.cli.schedulers import build_condor
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        with patch("lisa_noise.cli.schedulers.subprocess.run") as mock_run:
+            build_condor(cfg, cfg_path, n_segments=2, submit=False)
+            mock_run.assert_not_called()
+
+    def test_submit_calls_condor_submit_dag(self, cfg_path):
+        from lisa_noise.cli.schedulers import build_condor
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        mock_result = MagicMock()
+        mock_result.returncode = 0
+        with patch(
+            "lisa_noise.cli.schedulers.subprocess.run", return_value=mock_result
+        ) as mock_run:
+            build_condor(cfg, cfg_path, n_segments=2, submit=True)
+            mock_run.assert_called_once()
+            cmd = mock_run.call_args[0][0]
+            assert cmd[0] == "condor_submit_dag"
+
+    def test_submit_dag_failure_exits(self, cfg_path):
+        from lisa_noise.cli.schedulers import build_condor
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        mock_result = MagicMock()
+        mock_result.returncode = 1
+        with patch(
+            "lisa_noise.cli.schedulers.subprocess.run", return_value=mock_result
+        ):
+            with pytest.raises(SystemExit):
+                build_condor(cfg, cfg_path, n_segments=2, submit=True)
+
+    def test_submit_dag_path_passed_to_condor(self, cfg_path):
+        from lisa_noise.cli.schedulers import build_condor
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        mock_result = MagicMock()
+        mock_result.returncode = 0
+        with patch(
+            "lisa_noise.cli.schedulers.subprocess.run", return_value=mock_result
+        ) as mock_run:
+            build_condor(cfg, cfg_path, n_segments=1, submit=True)
+            cmd = mock_run.call_args[0][0]
+            expected_dag = str(Path(cfg.output.directory) / "submit" / "pipeline.dag")
+            assert cmd[1] == expected_dag
+
+
+# ── _build_condor_dag helper ──────────────────────────────────────────────────
+
+
+class TestBuildCondorDag:
+    def test_one_job_per_segment(self):
+        from lisa_noise.cli.schedulers import _build_condor_dag
+
+        lines = _build_condor_dag(4, "run.sub", "collect.sub")
+        job_lines = [line for line in lines if line.startswith("JOB segment_")]
+        assert len(job_lines) == 4
+
+    def test_vars_line_per_segment(self):
+        from lisa_noise.cli.schedulers import _build_condor_dag
+
+        lines = _build_condor_dag(3, "run.sub", "collect.sub")
+        vars_lines = [line for line in lines if line.startswith("VARS segment_")]
+        assert len(vars_lines) == 3
+        assert 'segment_idx="0"' in vars_lines[0]
+
+    def test_collect_job_present(self):
+        from lisa_noise.cli.schedulers import _build_condor_dag
+
+        lines = _build_condor_dag(2, "run.sub", "collect.sub")
+        assert any("JOB collect" in line for line in lines)
+
+    def test_parent_child_ordering(self):
+        from lisa_noise.cli.schedulers import _build_condor_dag
+
+        lines = _build_condor_dag(2, "run.sub", "collect.sub")
+        parent_line = next(line for line in lines if line.startswith("PARENT"))
+        assert "segment_0" in parent_line
+        assert "segment_1" in parent_line
+        assert "CHILD collect" in parent_line
+
+
+# ── Pipeline dispatch ─────────────────────────────────────────────────────────
+
+
+class TestPipelineDispatch:
+    def test_modelled_returns_modelled_pipeline(self, cfg_path):
+        from lisa_noise.cli.pipeline import ModelledPipeline, Pipeline
+
+        pipe = Pipeline.from_config(cfg_path, segment_idx=0)
+        assert isinstance(pipe, ModelledPipeline)
+
+    def test_segment_idx_stored_on_config(self, cfg_path):
+        from lisa_noise.cli.pipeline import Pipeline
+
+        pipe = Pipeline.from_config(cfg_path, segment_idx=2)
+        assert pipe.config.segment_idx == 2
+
+    def test_unknown_model_raises_value_error(self, tmp_path):
+        from lisa_noise.cli.pipeline import Pipeline
+
+        path = tmp_path / "bad.yaml"
+        OmegaConf.save(OmegaConf.create({"model": "bogus"}), path)
+        with pytest.raises(ValueError, match="bogus"):
+            Pipeline.from_config(str(path), segment_idx=0)
+
+    def test_error_message_lists_available_types(self, tmp_path):
+        from lisa_noise.cli.pipeline import Pipeline
+
+        path = tmp_path / "bad.yaml"
+        OmegaConf.save(OmegaConf.create({"model": "bogus"}), path)
+        with pytest.raises(ValueError, match="modelled"):
+            Pipeline.from_config(str(path), segment_idx=0)
+
+
+# ── cmd_submit ────────────────────────────────────────────────────────────────
+
+
+class TestCmdSubmit:
+    def test_builds_dag_file(self, cfg_path):
+        from lisa_noise.cli.lisa_noise_pipe import cmd_submit
+        from lisa_noise.config import load_config
+
+        args = argparse.Namespace(config=cfg_path, scheduler="condor", submit=False)
+        cmd_submit(args)
+
+        cfg = load_config(cfg_path)
+        assert (Path(cfg.output.directory) / "submit" / "pipeline.dag").exists()
+
+    def test_zero_segments_exits(self, tmp_path):
+        from lisa_noise.cli.lisa_noise_pipe import cmd_submit
+
+        path = tmp_path / "zero.yaml"
+        OmegaConf.save(
+            OmegaConf.create(
+                {
+                    "model": "modelled",
+                    "general": {"n_segments": 0},
+                    "output": {"directory": str(tmp_path / "out")},
+                    "condor": {"memory": "4GB"},
+                }
+            ),
+            path,
+        )
+        args = argparse.Namespace(config=str(path), scheduler="condor", submit=False)
+        with pytest.raises(SystemExit):
+            cmd_submit(args)
+
+    def test_submit_flag_propagated_to_condor(self, cfg_path):
+        from lisa_noise.cli.lisa_noise_pipe import cmd_submit
+
+        args = argparse.Namespace(config=cfg_path, scheduler="condor", submit=True)
+        mock_result = MagicMock()
+        mock_result.returncode = 0
+        with patch(
+            "lisa_noise.cli.schedulers.subprocess.run", return_value=mock_result
+        ) as mock_run:
+            cmd_submit(args)
+            mock_run.assert_called_once()
+
+
+# ── cmd_run ───────────────────────────────────────────────────────────────────
+
+
+class TestCmdRun:
+    def test_calls_initialise_run_save(self, cfg_path):
+        from lisa_noise.cli.lisa_noise_pipe import cmd_run
+
+        mock_pipe = MagicMock()
+        with patch(
+            "lisa_noise.cli.pipeline.Pipeline.from_config",
+            return_value=mock_pipe,
+        ):
+            args = argparse.Namespace(config=cfg_path, segment=1)
+            cmd_run(args)
+
+        mock_pipe.initialise.assert_called_once()
+        mock_pipe.run.assert_called_once()
+        mock_pipe.save.assert_called_once()
+
+    def test_passes_segment_idx_to_from_config(self, cfg_path):
+        from lisa_noise.cli.lisa_noise_pipe import cmd_run
+
+        mock_pipe = MagicMock()
+        with patch(
+            "lisa_noise.cli.pipeline.Pipeline.from_config",
+            return_value=mock_pipe,
+        ) as mock_from_config:
+            args = argparse.Namespace(config=cfg_path, segment=7)
+            cmd_run(args)
+
+        mock_from_config.assert_called_once_with(cfg_path, segment_idx=7)
