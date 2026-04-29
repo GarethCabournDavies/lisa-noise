@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from typing import Any
 import numpy as np
-from MojitoProcessor.io.read import load_file
+from lisa_noise.io.read import load_segment
 from lisa_noise.likelihood.likelihood import log_likelihood
 from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
 from lisa_noise.modelled.knots import build_knots
@@ -11,7 +11,7 @@ from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.modelled.prior import build_bounds
 from lisa_noise.inference import Inference, InferenceMetadata
 from lisa_noise.io.write import write_inference_result
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 from lisa_noise.config import load_config
 
 _PIPELINE_TYPES: dict[str, type[Pipeline]] = {}
@@ -37,8 +37,26 @@ class Pipeline:
 
     def _load_data(self) -> None:
         """Load and process the Mojito data file."""
-        data = load_file(self.config.data_file, load_days=None)
-        self._freq_sci, self._data_arr, self._N, self._delta_t, self._t0 = data
+        proc_overrides = (
+            OmegaConf.to_container(  # type: ignore[assignment]
+                OmegaConf.select(self.config, "processing", default={}),
+                resolve=True,
+            )
+            or {}
+        )
+        (
+            self._freq_sci,
+            self._data_arr,
+            self._N,
+            self._delta_t,
+            self._t0,
+            self._raw_data,
+        ) = load_segment(
+            self.config.data_file,
+            self.config.segment_idx,
+            self.config.science_band,
+            processing_overrides=proc_overrides,
+        )
 
     def _apply_jax(self) -> None:
         """Convert arrays to JAX if configured, otherwise use NumPy."""
@@ -128,7 +146,7 @@ class ModelledPipeline(Pipeline):
         knots = build_knots(self._freq_sci, science_band=self.config.science_band)
         self._model = TDI2NoiseModel(
             self._freq_sci,
-            self._data_arr,
+            self._raw_data,
             knots,
             t0=self._t0,
         )
@@ -143,7 +161,14 @@ class ModelledPipeline(Pipeline):
         C_init = self._model(self._freq_sci, self._x0)
         self._mask = build_likelihood_mask(self._freq_sci, C_init)
         self._knots = knots
-        self._bounds, _ = build_bounds(knots)
+        prior_width = float(
+            OmegaConf.select(self.config, "prior.width_dex", default=20.0)
+        )
+        self._bounds, _ = build_bounds(
+            knots,
+            prior_width_dominant=prior_width,
+            prior_width_subdominant=prior_width,
+        )
 
         n_tma = int((~tma["ghost_mask"]).sum())
         n_oms = int((~oms["ghost_mask"]).sum())
