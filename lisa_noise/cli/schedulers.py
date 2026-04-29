@@ -13,7 +13,9 @@ def build_condor(
     config: DictConfig, config_path: str, n_segments: int, submit: bool
 ) -> None:
     """Write Condor submit files and a DAGMan DAG, then optionally submit."""
-    output_dir = config.output_dir
+    output_dir = str(config.output.directory)
+    condor_memory = str(config.condor.request_memory)
+    condor_cpus = str(config.condor.request_cpus)
     submit_dir = os.path.join(output_dir, "submit")
     log_dir = os.path.join(output_dir, "logs")
     os.makedirs(submit_dir, exist_ok=True)
@@ -30,8 +32,8 @@ def build_condor(
                     f"output                = {log_dir}/segment_$(segment_idx).out",
                     f"error                 = {log_dir}/segment_$(segment_idx).err",
                     f"log                   = {log_dir}/run.log",
-                    f"request_memory        = {config.condor.memory}",
-                    "request_cpus          = 1",
+                    f"request_memory        = {condor_memory}",
+                    f"request_cpus          = {condor_cpus}",
                     "",
                     "queue 1",
                 ]
@@ -50,8 +52,8 @@ def build_condor(
                     f"output                = {log_dir}/collect.out",
                     f"error                 = {log_dir}/collect.err",
                     f"log                   = {log_dir}/collect.log",
-                    f"request_memory        = {config.condor.memory}",
-                    "request_cpus          = 1",
+                    f"request_memory        = {condor_memory}",
+                    f"request_cpus          = {condor_cpus}",
                     "",
                     "queue 1",
                 ]
