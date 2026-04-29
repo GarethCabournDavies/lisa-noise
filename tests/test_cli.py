@@ -35,21 +35,19 @@ def cfg_path(tmp_path):
 
 
 class TestLoadConfig:
-    def test_returns_dictconfig(self, cfg_path):
-        from omegaconf import DictConfig
-
+    def test_returns_dict(self, cfg_path):
         from lisa_noise.config import load_config
 
         cfg = load_config(cfg_path)
-        assert isinstance(cfg, DictConfig)
+        assert isinstance(cfg, dict)
 
-    def test_dot_access(self, cfg_path):
+    def test_key_access(self, cfg_path):
         from lisa_noise.config import load_config
 
         cfg = load_config(cfg_path)
-        assert cfg.model == "modelled"
-        assert cfg.general.n_segments == 3
-        assert cfg.condor.memory == "4GB"
+        assert cfg["model"] == "modelled"
+        assert cfg["general"]["n_segments"] == 3
+        assert cfg["condor"]["memory"] == "4GB"
 
     def test_merge_later_overrides(self, tmp_path):
         from lisa_noise.config import load_config
@@ -59,8 +57,8 @@ class TestLoadConfig:
         OmegaConf.save(OmegaConf.create({"a": 1, "b": 2}), base)
         OmegaConf.save(OmegaConf.create({"b": 99}), override)
         cfg = load_config(str(base), str(override))
-        assert cfg.a == 1
-        assert cfg.b == 99
+        assert cfg["a"] == 1
+        assert cfg["b"] == 99
 
     def test_merge_adds_keys(self, tmp_path):
         from lisa_noise.config import load_config
@@ -70,8 +68,8 @@ class TestLoadConfig:
         OmegaConf.save(OmegaConf.create({"a": 1}), base)
         OmegaConf.save(OmegaConf.create({"b": 2}), extra)
         cfg = load_config(str(base), str(extra))
-        assert cfg.a == 1
-        assert cfg.b == 2
+        assert cfg["a"] == 1
+        assert cfg["b"] == 2
 
 
 # ── build_condor ──────────────────────────────────────────────────────────────
@@ -85,7 +83,7 @@ class TestBuildCondor:
         cfg = load_config(cfg_path)
         build_condor(cfg, cfg_path, n_segments=3, submit=False)
 
-        submit_dir = Path(cfg.output.directory) / "submit"
+        submit_dir = Path(cfg["output"]["directory"]) / "submit"
         assert (submit_dir / "run.sub").exists()
         assert (submit_dir / "collect.sub").exists()
         assert (submit_dir / "pipeline.dag").exists()
@@ -98,7 +96,7 @@ class TestBuildCondor:
         n = 5
         build_condor(cfg, cfg_path, n_segments=n, submit=False)
 
-        dag = (Path(cfg.output.directory) / "submit" / "pipeline.dag").read_text()
+        dag = (Path(cfg["output"]["directory"]) / "submit" / "pipeline.dag").read_text()
         for i in range(n):
             assert f"segment_{i}" in dag
 
@@ -109,7 +107,7 @@ class TestBuildCondor:
         cfg = load_config(cfg_path)
         build_condor(cfg, cfg_path, n_segments=3, submit=False)
 
-        dag = (Path(cfg.output.directory) / "submit" / "pipeline.dag").read_text()
+        dag = (Path(cfg["output"]["directory"]) / "submit" / "pipeline.dag").read_text()
         assert "PARENT" in dag
         assert "CHILD collect" in dag
 
@@ -120,7 +118,7 @@ class TestBuildCondor:
         cfg = load_config(cfg_path)
         build_condor(cfg, cfg_path, n_segments=2, submit=False)
 
-        run_sub = (Path(cfg.output.directory) / "submit" / "run.sub").read_text()
+        run_sub = (Path(cfg["output"]["directory"]) / "submit" / "run.sub").read_text()
         assert cfg_path in run_sub
         assert "$(segment_idx)" in run_sub
 
@@ -132,7 +130,7 @@ class TestBuildCondor:
         build_condor(cfg, cfg_path, n_segments=2, submit=False)
 
         collect_sub = (
-            Path(cfg.output.directory) / "submit" / "collect.sub"
+            Path(cfg["output"]["directory"]) / "submit" / "collect.sub"
         ).read_text()
         assert cfg_path in collect_sub
 
@@ -185,7 +183,9 @@ class TestBuildCondor:
         ) as mock_run:
             build_condor(cfg, cfg_path, n_segments=1, submit=True)
             cmd = mock_run.call_args[0][0]
-            expected_dag = str(Path(cfg.output.directory) / "submit" / "pipeline.dag")
+            expected_dag = str(
+                Path(cfg["output"]["directory"]) / "submit" / "pipeline.dag"
+            )
             assert cmd[1] == expected_dag
 
 
@@ -238,7 +238,7 @@ class TestPipelineDispatch:
         from lisa_noise.cli.pipeline import Pipeline
 
         pipe = Pipeline.from_config(cfg_path, segment_idx=2)
-        assert pipe.config.segment_idx == 2
+        assert pipe.config["segment_idx"] == 2
 
     def test_unknown_model_raises_value_error(self, tmp_path):
         from lisa_noise.cli.pipeline import Pipeline
@@ -269,7 +269,7 @@ class TestCmdSubmit:
         cmd_submit(args)
 
         cfg = load_config(cfg_path)
-        assert (Path(cfg.output.directory) / "submit" / "pipeline.dag").exists()
+        assert (Path(cfg["output"]["directory"]) / "submit" / "pipeline.dag").exists()
 
     def test_zero_segments_exits(self, tmp_path):
         from lisa_noise.cli.lisa_noise_pipe import cmd_submit
