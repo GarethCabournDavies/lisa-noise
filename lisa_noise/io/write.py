@@ -1,11 +1,40 @@
-"""
-Write LISA noise estimation results to HDF5 files.
-"""
+"""Write LISA noise estimation results to HDF5 files."""
 
 from __future__ import annotations
 
-import numpy as np
+from dataclasses import asdict
+
 import h5py
+import numpy as np
+
+from lisa_noise.inference.dataclasses import InferenceData, InferenceMetadata
+
+
+def write_inference_result(
+    filepath: str,
+    metadata: InferenceMetadata,
+    data: InferenceData,
+) -> None:
+    """Write inference metadata and results to HDF5.
+
+    Parameters
+    ----------
+    filepath
+        Output HDF5 path.
+    metadata
+        :class:`~lisa_noise.inference.dataclasses.InferenceMetadata` instance.
+    data
+        :class:`~lisa_noise.inference.dataclasses.InferenceData` instance.
+    """
+    with h5py.File(filepath, "w") as f:
+        _write_mapping(f.create_group("metadata"), asdict(metadata))
+        grp = f.create_group("inference")
+        _write_mapping(grp.create_group("MLE"), data.MLE)
+        if data.diagnostics:
+            _write_mapping(grp.create_group("diagnostics"), data.diagnostics)
+        if data.samples is not None:
+            grp.create_dataset("samples", data=np.asarray(data.samples))
+        grp.attrs["method"] = data.method
 
 
 def write_mle(
@@ -60,3 +89,19 @@ def write_mle(
         meta.attrs["n_iter"] = int(n_iter)
         meta.attrs["science_band_low_hz"] = float(science_band[0])
         meta.attrs["science_band_high_hz"] = float(science_band[1])
+
+
+def _write_mapping(group: h5py.Group, mapping: dict) -> None:
+    """Recursively write a dict to an HDF5 group."""
+    for key, value in mapping.items():
+        if isinstance(value, dict):
+            _write_mapping(group.create_group(key), value)
+        elif value is None:
+            group.attrs[key] = "None"
+        elif isinstance(value, (str, bytes, bool, int, float, np.number)):
+            group.attrs[key] = value
+        else:
+            arr = np.asarray(value)
+            group.create_dataset(
+                key, data=arr.astype("S") if arr.dtype.kind in {"U", "O"} else arr
+            )
