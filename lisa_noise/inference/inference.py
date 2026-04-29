@@ -45,16 +45,6 @@ class Inference:
         """Run MLE optimisation and return ``InferenceData``."""
         from lisa_noise.inference.mle import find_mle_zoom
 
-        run_kwargs = {**self.kwargs, **kwargs.pop("mle_kwargs", {})}
-
-        bounds = kwargs.get("bounds")
-        if bounds is None:
-            raise ValueError("Missing bounds for MLE inference.")
-        bounds = (
-            np.asarray(bounds[0], dtype=float),
-            np.asarray(bounds[1], dtype=float),
-        )
-
         def objective(p: np.ndarray) -> float:
             return float(
                 kwargs["log_likelihood"](
@@ -69,7 +59,7 @@ class Inference:
                 )
             )
 
-        result = find_mle_zoom(objective, bounds, **run_kwargs)
+        result = find_mle_zoom(objective, **kwargs)
         return InferenceData(
             method="mle",
             MLE=_params_to_dict(np.asarray(result.x), kwargs.get("param_names")),
