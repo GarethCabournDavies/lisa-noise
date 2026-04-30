@@ -27,13 +27,16 @@ class MLEResult:
 
 def _jax_objective(log_likelihood_fn: Callable) -> Callable:
     """
-    JIT-compiled callable for scipy.minimize(jac=True).
+    Wrapped callable for scipy.minimize(jac=True) that computes value and gradient.
+
+    Assumes log_likelihood_fn is already JAX JIT-compiled
+
     Args
     ----------
     log_likelihood_fn: Callable
         A function that takes a parameter vector and returns the log-likelihood.
     """
-    vg = jax.jit(jax.value_and_grad(lambda p: -log_likelihood_fn(p)))
+    vg = jax.value_and_grad(lambda p: -log_likelihood_fn(p))
 
     def objective(x: np.ndarray) -> tuple:
         v, g = vg(jnp.asarray(x, dtype=jnp.float64))

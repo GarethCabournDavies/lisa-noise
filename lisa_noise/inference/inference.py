@@ -28,6 +28,7 @@ class Inference:
         from lisa_noise.inference.mle import find_mle_zoom
 
         def objective(p: np.ndarray) -> float:
+            # Pass all fixed arguments to the already-JIT-compiled log_likelihood
             return float(
                 kwargs["log_likelihood"](
                     p,

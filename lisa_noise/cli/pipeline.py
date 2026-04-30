@@ -75,8 +75,8 @@ class Pipeline:
         if self.config["general"]["use_jax"]:
             import jax
 
-            # 3=model (callable), 4=N (int), 5=delta_t (float)
-            like_fn = jax.jit(like_fn, static_argnums=(3, 4, 5))
+            # 3=model (callable), 4=N (int), 5=delta_t (float), 6=mask (optional), 7=xp (module)
+            like_fn = jax.jit(like_fn, static_argnums=(3, 4, 5, 6, 7))
         self._log_likelihood = like_fn
 
     def initialise(self) -> None:
