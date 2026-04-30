@@ -53,17 +53,13 @@ class Pipeline:
         )
 
     def _apply_jax(self) -> None:
-        """Convert arrays to JAX if configured, otherwise use NumPy."""
-        if self.config["general"]["use_jax"]:
-            import jax.numpy as jnp
-
-            self._xp = jnp
-            self._freq_sci = jnp.asarray(self._freq_sci)
-            self._data_arr = jnp.asarray(self._data_arr)
-            if hasattr(self, "_mask"):
-                self._mask = jnp.asarray(self._mask)
-        else:
-            self._xp = np
+        """Convert data arrays to the backend set by initialise."""
+        if self._xp is np:
+            return
+        self._freq_sci = self._xp.asarray(self._freq_sci)
+        self._data_arr = self._xp.asarray(self._data_arr)
+        if hasattr(self, "_mask"):
+            self._mask = self._xp.asarray(self._mask)
 
     def setup_model(self) -> None:
         """Build the noise model, priors, and mask."""
@@ -94,6 +90,12 @@ class Pipeline:
     def initialise(self) -> None:
         """Load data, build model, and prepare for sampling."""
         self._load_data()
+        if self.config["general"]["use_jax"]:
+            import jax.numpy as jnp
+
+            self._xp = jnp
+        else:
+            self._xp = np
         self.setup_model()
         self._apply_jax()
         self._setup_likelihood()
@@ -164,6 +166,7 @@ class ModelledPipeline(Pipeline):
             self._ltts,
             knots,
             t0=self._t0,
+            xp=self._xp,
         )
 
         tma, oms = knots["tma"], knots["oms"]
