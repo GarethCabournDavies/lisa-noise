@@ -33,8 +33,8 @@ def build_condor(
         executable = "lisa-noise-pipe"
 
     # set run and collect arguments
-    run_arguments = f'run --config "{config_abspath}" --segment $(segment_idx)'
-    collect_arguments = f'collect --config "{config_abspath}"'
+    run_arguments = f"run --config {config_abspath} --segment $(segment_idx)"
+    collect_arguments = f"collect --config {config_abspath}"
 
     condor_memory = str(config["condor"]["request_memory"])
     condor_cpus = str(config["condor"]["request_cpus"])
