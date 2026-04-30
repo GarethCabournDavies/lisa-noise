@@ -27,8 +27,10 @@ class Inference:
         """Run MLE optimisation and return ``InferenceData``."""
         from lisa_noise.inference.mle import find_mle_zoom
 
+        # Bind xp into the closure so it's not passed through value_and_grad
+        xp_arg = kwargs.get("xp")
+
         def objective(p: np.ndarray) -> float:
-            # Pass all fixed arguments to the already-JIT-compiled log_likelihood
             return float(
                 kwargs["log_likelihood"](
                     p,
@@ -38,7 +40,7 @@ class Inference:
                     kwargs["N"],
                     kwargs["delta_t"],
                     mask=kwargs.get("mask"),
-                    xp=kwargs.get("xp"),
+                    xp=xp_arg,
                 )
             )
 
