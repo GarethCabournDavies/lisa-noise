@@ -38,7 +38,7 @@ def load_segment(
     raw_data : dict                      — full Mojito data dict (needed by TDI2NoiseModel)
     """
 
-    processed_data, metadata = load_processed(data_file, segment_idx)
+    processed_data, metadata = load_processed(data_file, segment_ids=[segment_idx])
 
     segment_key = f"segment{int(segment_idx)}"
     if segment_key not in processed_data:
