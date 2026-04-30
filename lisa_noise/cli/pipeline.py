@@ -1,6 +1,6 @@
 # Licensed under an apache style license -- see LICENSE.md
 from __future__ import annotations
-import os
+from pathlib import Path
 from typing import Any
 import numpy as np
 from lisa_noise.io.read import load_segment
@@ -37,6 +37,8 @@ class Pipeline:
     def _load_data(self) -> None:
         """Load and process the Mojito data file."""
         processing_cfg = self.config["processing"]
+        science_band_cfg = self.config[self.config["general"]["model"]]["science_band"]
+        science_band = (science_band_cfg["f_min"], science_band_cfg["f_max"])
         (
             self._freq_sci,
             self._data_arr,
@@ -47,7 +49,7 @@ class Pipeline:
         ) = load_segment(
             self.config["general"]["input_file"],
             self.config["segment_idx"],
-            self.config["science_band"],
+            science_band,
             processing_cfg=processing_cfg,
         )
 
@@ -114,13 +116,13 @@ class Pipeline:
         """Save unified inference result for this segment."""
         output_file = self.config.get("result_file") or self.config.get("samples_file")
         if output_file is None:
-            output_file = (
-                f"{self.config['segment_dir']}/segment_{self.config['segment_idx']}.h5"
+            output_file = Path(self.config["general"]["output_directory"]) / (
+                f"segment_{self.config['segment_idx']}.h5"
             )
-        output_dir = os.path.dirname(output_file)
-        if output_dir:
-            os.makedirs(output_dir, exist_ok=True)
-        write_inference_result(output_file, self._metadata, self.inference_result)
+        else:
+            output_file = Path(output_file)
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        write_inference_result(str(output_file), self._metadata, self.inference_result)
 
 
 class ModelledPipeline(Pipeline):
@@ -134,7 +136,17 @@ class ModelledPipeline(Pipeline):
 
     def setup_model(self) -> None:
         """Build spline knots, TDI noise model, priors, and mask."""
-        knots = build_knots(self._freq_sci, science_band=self.config["science_band"])
+        model_cfg = self.config["modelled"]
+        science_band_cfg = model_cfg["science_band"]
+        science_band = (science_band_cfg["f_min"], science_band_cfg["f_max"])
+        knots_cfg = model_cfg.get("knots", {})
+        mask_cfg = model_cfg.get("mask", {})
+        knots = build_knots(
+            self._freq_sci,
+            science_band=science_band,
+            instru_cfg=model_cfg.get("instrument"),
+            n_oms_knots=int(knots_cfg.get("n_oms_knots", 8)),
+        )
         self._model = TDI2NoiseModel(
             self._freq_sci,
             self._raw_data,
@@ -150,7 +162,15 @@ class ModelledPipeline(Pipeline):
             ]
         )
         C_init = self._model(self._freq_sci, self._x0)
-        self._mask = build_likelihood_mask(self._freq_sci, C_init)
+        self._mask = build_likelihood_mask(
+            self._freq_sci,
+            C_init,
+            n_buffer=int(mask_cfg.get("n_buffer", 100)),
+            min_null_depth=float(mask_cfg.get("min_null_depth", 1e2)),
+            min_null_depth_cross=float(mask_cfg.get("min_null_depth_cross", 10.0)),
+            cluster_tolerance=int(mask_cfg.get("cluster_tolerance", 10)),
+            search_window=int(mask_cfg.get("search_window", 20)),
+        )
         self._knots = knots
         prior_width = float(self.config["prior"]["width_dex"])
         self._bounds, _ = build_bounds(
@@ -167,10 +187,7 @@ class ModelledPipeline(Pipeline):
         self._metadata = InferenceMetadata(
             model="modelled",
             segment_idx=int(self.config["segment_idx"]),
-            science_band=[
-                float(self.config["science_band"][0]),
-                float(self.config["science_band"][1]),
-            ],
+            science_band=[float(science_band[0]), float(science_band[1])],
             knots={
                 "tma_freq": tma["freq"].tolist(),
                 "tma_ghost_mask": tma["ghost_mask"].astype(int).tolist(),
