@@ -24,3 +24,4 @@ condor:
   request_memory: "4 GB"
   request_cpus: 1
   accounting_tag: ""   # optional HTCondor accounting group, e.g. group.user.project
+  environment_path: "" # optional path to /path/to/project or /path/to/project/.venv used to set executable
