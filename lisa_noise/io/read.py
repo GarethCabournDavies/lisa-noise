@@ -5,15 +5,13 @@ Read and process LISA TDI data from Mojito L1 HDF5 files.
 from __future__ import annotations
 
 import numpy as np
-from MojitoProcessor.io.read import load_file
-from MojitoProcessor.process.sigprocess import process_pipeline
+from MojitoProcessor.io.read import load_processed
 
 
 def load_segment(
     data_file: str,
     segment_idx: int,
     science_band: tuple[float, float],
-    processing_cfg: dict,
 ):
     """Load, process, and crop a single segment ready for inference.
 
@@ -39,18 +37,19 @@ def load_segment(
     t0       : float                     — segment start epoch (TCB seconds)
     raw_data : dict                      — full Mojito data dict (needed by TDI2NoiseModel)
     """
-    raw_data = load_file(data_file, load_days=None)
 
-    processed = process_pipeline(raw_data, **processing_cfg)
+    processed_data, metadata = load_processed(data_file, segment_idx)
 
     segment_key = f"segment{int(segment_idx)}"
-    if segment_key not in processed:
+    if segment_key not in processed_data:
         raise KeyError(
             f"Segment {segment_key!r} not found in processed data. "
-            f"Available: {list(processed)}"
+            f"Available: {list(processed_data)}"
         )
 
-    noise_data = processed[segment_key]
+    ltts = metadata[f"{segment_key}_ltts"]
+
+    noise_data = processed_data[segment_key]
     freq, fft_dict = noise_data.fft()
 
     f_min, f_max = float(science_band[0]), float(science_band[1])
@@ -67,5 +66,6 @@ def load_segment(
         int(noise_data.N),
         float(noise_data.dt),
         float(noise_data.t0),
-        raw_data,
+        processed_data,
+        ltts,
     )

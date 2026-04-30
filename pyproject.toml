@@ -83,10 +83,3 @@ source = [
 	"lisa_noise.cli"
 ]
 
-[[tool.uv.index]]
-name = "test-pypi"
-url = "https://test.pypi.org/simple"
-explicit = true
-
-[tool.uv.sources]
-mojito-processor = { index = "test-pypi" }

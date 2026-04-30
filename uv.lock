@@ -1219,7 +1219,7 @@ requires-dist = [
     { name = "jax", marker = "extra == 'modelled'", specifier = ">=0.10.0" },
     { name = "matplotlib" },
     { name = "mojito" },
-    { name = "mojito-processor", index = "https://test.pypi.org/simple" },
+    { name = "mojito-processor" },
     { name = "myst-parser", marker = "extra == 'docs'" },
     { name = "numpy", specifier = ">=1.15.4" },
     { name = "omegaconf", specifier = ">=2.3.0" },
@@ -1482,17 +1482,17 @@ wheels = [
 
 [[package]]
 name = "mojito-processor"
-version = "0.4.2"
-source = { registry = "https://test.pypi.org/simple" }
+version = "0.6.2"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h5py" },
     { name = "mojito" },
     { name = "numpy" },
     { name = "scipy" },
 ]
-sdist = { url = "https://test-files.pythonhosted.org/packages/88/86/097cd8e3d0a30caaab861e553c9883513da23db58f15884c9b5329007990/mojito_processor-0.4.2.tar.gz", hash = "sha256:728676502d6ff7dea9dc75a33bd15a7f661a0d63ad2ca6217723520d222d7acb", size = 175098, upload-time = "2026-04-17T13:39:16.47Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/80/95/d48e3487463521322a0aa3fe93064602af5b11886c874bc44821700f407f/mojito_processor-0.6.2.tar.gz", hash = "sha256:173b1509ef323a82161228872f658ab4078d40bc6dbac9d89027cb9a2d8f0a41", size = 185431, upload-time = "2026-04-29T10:11:26.375Z" }
 wheels = [
-    { url = "https://test-files.pythonhosted.org/packages/63/bc/98f98657092c70bf06d7ef585200b64829440440d35a35721b82cb06e869/mojito_processor-0.4.2-py3-none-any.whl", hash = "sha256:d07f4288262ca34d5727623bade475d192bb63568e7ea3f777b284ee173ddaa6", size = 21768, upload-time = "2026-04-17T13:39:14.836Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/be/aae9426efbdd4fadc2a6baf9e00f5da9373d31d2451441d066d7fb15b4e7/mojito_processor-0.6.2-py3-none-any.whl", hash = "sha256:b52a5095c5be9ae693f48bdd148c39eeaee3e0eaed300ba2efae1bbae420be10", size = 22926, upload-time = "2026-04-29T10:11:24.867Z" },
 ]
 
 [[package]]

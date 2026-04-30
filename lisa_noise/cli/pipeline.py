@@ -12,7 +12,6 @@ from lisa_noise.modelled.prior import build_bounds
 from lisa_noise.inference import Inference, InferenceMetadata
 from lisa_noise.io.write import write_inference_result
 from lisa_noise.config import load_config
-from MojitoProcessor import load_processed
 
 _PIPELINE_TYPES: dict[str, type[Pipeline]] = {}
 
@@ -35,9 +34,8 @@ class Pipeline:
             )
         return _PIPELINE_TYPES[model_type](config)
 
-    def _load_data_raw(self) -> None:
+    def _load_data(self) -> None:
         """Load and process the Mojito data file."""
-        processing_cfg = self.config["processing"]
         science_band_cfg = self.config[self.config["general"]["model"]]["science_band"]
         science_band = (science_band_cfg["f_min"], science_band_cfg["f_max"])
         (
@@ -47,17 +45,11 @@ class Pipeline:
             self._delta_t,
             self._t0,
             self._raw_data,
+            self._ltts,
         ) = load_segment(
             self.config["general"]["input_file"],
             self.config["segment_idx"],
             science_band,
-            processing_cfg=processing_cfg,
-        )
-
-    def _load_data(self) -> None:
-        # Load processed data
-        self.data, self.metadata = load_processed(
-            self.config["general"]["input_file"], self.config["segment_idx"]
         )
 
     def _apply_jax(self) -> None:
@@ -146,6 +138,7 @@ class ModelledPipeline(Pipeline):
         model_cfg = self.config["modelled"]
         science_band_cfg = model_cfg["science_band"]
         science_band = (science_band_cfg["f_min"], science_band_cfg["f_max"])
+
         knots_cfg = model_cfg.get("knots", {})
         mask_cfg = model_cfg.get("mask", {})
         knots = build_knots(
@@ -156,7 +149,7 @@ class ModelledPipeline(Pipeline):
         )
         self._model = TDI2NoiseModel(
             self._freq_sci,
-            self.metadata[f"segment{self.config['segment_idx']}_ltts"],
+            self._ltts,
             knots,
             t0=self._t0,
         )
