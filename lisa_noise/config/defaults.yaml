@@ -1,5 +1,6 @@
 
 general:
+  model: "modelled"
   n_segments: 10
   input_file: "" 
   output_directory: "./"
