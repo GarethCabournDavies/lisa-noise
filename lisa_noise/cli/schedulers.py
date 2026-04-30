@@ -10,9 +10,13 @@ def build_condor(
     config: dict[str, Any], config_path: str, n_segments: int, submit: bool
 ) -> None:
     """Write Condor submit files and a DAGMan DAG, then optionally submit."""
-    output_dir = str(config["output"]["directory"])
+    output_dir = str(config["general"]["output_directory"])
     condor_memory = str(config["condor"]["request_memory"])
     condor_cpus = str(config["condor"]["request_cpus"])
+    accounting_tag = str(config["condor"].get("accounting_tag", "")).strip()
+    accounting_line = (
+        [f"accounting_group      = {accounting_tag}"] if accounting_tag else []
+    )
     submit_dir = os.path.join(output_dir, "submit")
     log_dir = os.path.join(output_dir, "logs")
     os.makedirs(submit_dir, exist_ok=True)
@@ -31,9 +35,9 @@ def build_condor(
                     f"log                   = {log_dir}/run.log",
                     f"request_memory        = {condor_memory}",
                     f"request_cpus          = {condor_cpus}",
-                    "",
-                    "queue 1",
                 ]
+                + accounting_line
+                + ["", "queue 1"]
             )
             + "\n"
         )
@@ -51,9 +55,9 @@ def build_condor(
                     f"log                   = {log_dir}/collect.log",
                     f"request_memory        = {condor_memory}",
                     f"request_cpus          = {condor_cpus}",
-                    "",
-                    "queue 1",
                 ]
+                + accounting_line
+                + ["", "queue 1"]
             )
             + "\n"
         )

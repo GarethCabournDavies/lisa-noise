@@ -1,6 +1,9 @@
 
 general:
   n_segments: 10
+  input_file: "" 
+  output_directory: "./"
+  overwrite: false     # if true, delete any existing backend and restart
 
 # ── Prior ─────────────────────────────────────────────────────────────────────
 prior:
@@ -16,11 +19,8 @@ inference:
     n_steps:   6000   # total MCMC steps (no burn-in; thin post-hoc if needed)
     seed:      42     # global random seed for reproducibility
 
-# ── Output ────────────────────────────────────────────────────────────────────
-output:
-  directory: "./"   # path to the output segment and summary files
-  overwrite: false     # if true, delete any existing backend and restart
 
 condor:
   request_memory: "4 GB"
   request_cpus: 1
+  accounting_tag: ""   # optional HTCondor accounting group, e.g. group.user.project
