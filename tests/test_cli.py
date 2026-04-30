@@ -59,13 +59,12 @@ class TestLoadConfig:
         assert cfg["general"]["input_file"]
         assert cfg["condor"]["memory"] == "4GB"
 
-    def test_general_paths_are_mirrored_to_runtime_keys(self, cfg_path):
+    def test_general_paths_accessible(self, cfg_path):
         from lisa_noise.config import load_config
 
         cfg = load_config(cfg_path)
-        assert cfg["data_file"] == cfg["general"]["input_file"]
-        assert cfg["segment_dir"] == cfg["general"]["output_directory"]
-        assert cfg["output"]["directory"] == cfg["general"]["output_directory"]
+        assert cfg["general"]["input_file"]
+        assert cfg["general"]["output_directory"]
 
     def test_merge_later_overrides(self, tmp_path):
         from lisa_noise.config import load_config
@@ -282,7 +281,7 @@ class TestPipelineDispatch:
         from lisa_noise.cli.pipeline import Pipeline
 
         path = tmp_path / "bad.yaml"
-        OmegaConf.save(OmegaConf.create({"model": "bogus"}), path)
+        OmegaConf.save(OmegaConf.create({"general": {"model": "bogus"}}), path)
         with pytest.raises(ValueError, match="bogus"):
             Pipeline.from_config(str(path), segment_idx=0)
 
@@ -290,7 +289,7 @@ class TestPipelineDispatch:
         from lisa_noise.cli.pipeline import Pipeline
 
         path = tmp_path / "bad.yaml"
-        OmegaConf.save(OmegaConf.create({"model": "bogus"}), path)
+        OmegaConf.save(OmegaConf.create({"general": {"model": "bogus"}}), path)
         with pytest.raises(ValueError, match="modelled"):
             Pipeline.from_config(str(path), segment_idx=0)
 
