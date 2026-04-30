@@ -27,7 +27,7 @@ class Pipeline:
         """Load config once and return the correct pipeline subclass."""
         config = load_config(config_path)
         config["segment_idx"] = segment_idx
-        model_type = config["model"]
+        model_type = str(config["general"]["model"])
         if model_type not in _PIPELINE_TYPES:
             raise ValueError(
                 f"Unknown model type {model_type!r}. Available: {list(_PIPELINE_TYPES)}"
