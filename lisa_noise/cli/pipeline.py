@@ -70,13 +70,25 @@ class Pipeline:
         raise NotImplementedError
 
     def _setup_likelihood(self) -> None:
-        """Wrap the log-likelihood with JAX JIT if configured."""
-        like_fn = log_likelihood
+        """Build a params-only log-likelihood and JIT it when configured."""
+        xp_arg = self._xp
+
+        def like_fn(parameters: Any) -> Any:
+            return log_likelihood(
+                parameters,
+                self._freq_sci,
+                self._data_arr,
+                self._model,
+                self._N,
+                self._delta_t,
+                mask=getattr(self, "_mask", None),
+                xp=xp_arg,
+            )
+
         if self.config["general"]["use_jax"]:
             import jax
 
-            # 3=model (callable), 4=N (int), 5=delta_t (float), 7=xp (module)
-            like_fn = jax.jit(like_fn, static_argnums=(3, 4, 5, 7))
+            like_fn = jax.jit(like_fn)
         self._log_likelihood = like_fn
 
     def initialise(self) -> None:
