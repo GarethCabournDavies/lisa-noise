@@ -86,7 +86,9 @@ class Pipeline:
         self.setup_model()
         self._apply_jax()
         self._setup_likelihood()
-        self._inference = Inference.from_config(self.config)
+        method = self.config["inference"]["method"]
+        options = self.config["inference"].get(method, {})
+        self._inference = Inference(method=method, options=options)
 
     def run(self) -> Any:
         """Run the configured inference backend."""
@@ -106,8 +108,6 @@ class Pipeline:
             delta_t=self._delta_t,
             mask=getattr(self, "_mask", None),
             xp=self._xp,
-            mle_kwargs=getattr(self, "_mle_kwargs", {}),
-            sampler_kwargs=getattr(self, "_sampler_kwargs", {}),
         )
         print(f"[segment {self.config['segment_idx']}] Inference complete")
         return self.inference_result

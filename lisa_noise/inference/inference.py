@@ -9,18 +9,9 @@ class Inference:
     The class selects the configured method (MLE or sampler)
     """
 
-    def __init__(self, method: str, kwargs: dict[str, Any] | None = None) -> None:
+    def __init__(self, method: str, options: dict[str, Any] | None = None) -> None:
         self.method = method
-        self.kwargs = kwargs or {}
-
-    @classmethod
-    def from_config(cls, config: dict[str, Any]) -> "Inference":
-        """Create configured inference from a full pipeline config."""
-        selected = config["inference"]["method"]
-        return cls(
-            method=selected,
-            kwargs=config["inference"].get(selected, {}),
-        )
+        self.options = options or {}
 
     def run(self, **kwargs: Any) -> InferenceData:
         """Run inference for the configured method."""
@@ -50,7 +41,11 @@ class Inference:
                 )
             )
 
-        result = find_mle_zoom(objective, **kwargs)
+        result = find_mle_zoom(
+            objective,
+            kwargs["bounds"],
+            **self.options,
+        )
         return InferenceData(
             method="mle",
             MLE=_params_to_dict(np.asarray(result.x), kwargs.get("param_names")),
@@ -66,7 +61,7 @@ class Inference:
 
         The sampler module is intentionally behind one adapter entry point.
         """
-        return NotImplementedError("Sampler backend not yet implemented.")
+        raise NotImplementedError("Sampler backend not yet implemented.")
 
 
 def _params_to_dict(params: np.ndarray, names: list[str] | None) -> dict[str, float]:
