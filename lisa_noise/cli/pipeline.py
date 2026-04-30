@@ -54,7 +54,7 @@ class Pipeline:
 
     def _apply_jax(self) -> None:
         """Convert arrays to JAX if configured, otherwise use NumPy."""
-        if self.config["use_jax"]:
+        if self.config["general"]["use_jax"]:
             import jax.numpy as jnp
 
             self._xp = jnp
@@ -72,7 +72,7 @@ class Pipeline:
     def _setup_likelihood(self) -> None:
         """Wrap the log-likelihood with JAX JIT if configured."""
         like_fn = log_likelihood
-        if self.config["use_jax"]:
+        if self.config["general"]["use_jax"]:
             import jax
 
             # 3=model (callable), 4=N (int), 5=delta_t (float)
