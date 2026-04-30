@@ -7,6 +7,16 @@ from lisa_noise.cli.schedulers import build_condor, build_slurm
 from lisa_noise.config import load_config
 
 
+def _run_segment(config_path: str, segment_idx: int) -> None:
+    """Run inference for a single segment."""
+    from lisa_noise.cli.pipeline import Pipeline
+
+    pipe = Pipeline.from_config(config_path, segment_idx=segment_idx)
+    pipe.initialise()
+    pipe.run()
+    pipe.save()
+
+
 def cmd_submit(args: argparse.Namespace) -> None:
     """Build DAG and submit files, then optionally submit to the scheduler."""
     config = load_config(args.config)
@@ -17,7 +27,7 @@ def cmd_submit(args: argparse.Namespace) -> None:
     if n_segments == 0:
         sys.exit("No segments found — check your config and data file.")
 
-    os.makedirs(config["output"]["directory"], exist_ok=True)
+    os.makedirs(config["general"]["output_directory"], exist_ok=True)
 
     if args.scheduler == "condor":
         build_condor(config, args.config, n_segments, submit=args.submit)
@@ -26,13 +36,19 @@ def cmd_submit(args: argparse.Namespace) -> None:
 
 
 def cmd_run(args: argparse.Namespace) -> None:
-    """Run inference for one segment."""
-    from lisa_noise.cli.pipeline import Pipeline
+    """Run one segment or all segments sequentially."""
+    if args.segment is not None:
+        _run_segment(args.config, args.segment)
+        return
 
-    pipe = Pipeline.from_config(args.config, segment_idx=args.segment)
-    pipe.initialise()
-    pipe.run()
-    pipe.save()
+    config = load_config(args.config)
+    n_segments = int(config["general"]["n_segments"])
+    if n_segments == 0:
+        sys.exit("No segments found — check your config and data file.")
+
+    os.makedirs(config["general"]["output_directory"], exist_ok=True)
+    for segment_idx in range(n_segments):
+        _run_segment(args.config, segment_idx)
 
 
 def cmd_collect(args: argparse.Namespace) -> None:
@@ -71,10 +87,10 @@ def main() -> None:
     # -- run -------------------------------------------------------------------
     rp = subparsers.add_parser(
         "run",
-        help="Run inference for one segment (worker mode).",
+        help="Run all segments sequentially, or one segment in worker mode.",
     )
     rp.add_argument("--config", required=True, metavar="CONFIG.yaml")
-    rp.add_argument("--segment", type=int, required=True, metavar="N")
+    rp.add_argument("--segment", type=int, metavar="N")
 
     # -- collect ---------------------------------------------------------------
     cp = subparsers.add_parser(

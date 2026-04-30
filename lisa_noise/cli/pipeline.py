@@ -45,7 +45,7 @@ class Pipeline:
             self._t0,
             self._raw_data,
         ) = load_segment(
-            self.config["data_file"],
+            self.config["general"]["input_file"],
             self.config["segment_idx"],
             self.config["science_band"],
             processing_cfg=processing_cfg,
