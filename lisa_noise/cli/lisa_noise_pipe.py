@@ -4,13 +4,15 @@ import argparse
 import os
 import sys
 from lisa_noise.cli.schedulers import build_condor, build_slurm
-from lisa_noise.config import load_config
+from lisa_noise.config import load_config, validate_config
 
 
 def _run_segment(config_path: str, segment_idx: int) -> None:
     """Run inference for a single segment."""
-    from lisa_noise.cli.pipeline import Pipeline
+    from lisa_noise.pipeline.pipeline import Pipeline
 
+    config = load_config(config_path)
+    validate_config(config)
     pipe = Pipeline.from_config(config_path, segment_idx=segment_idx)
     pipe.initialise()
     pipe.run()
