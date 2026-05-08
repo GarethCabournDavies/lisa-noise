@@ -9,9 +9,15 @@ class Inference:
     The class selects the configured method (MLE or sampler)
     """
 
-    def __init__(self, method: str, options: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        method: str,
+        options: dict[str, Any] | None = None,
+        use_jax: bool = False,
+    ) -> None:
         self.method = method
         self.options = options or {}
+        self.use_jax = use_jax
 
     def run(
         self,
@@ -40,6 +46,7 @@ class Inference:
         result = find_mle_zoom(
             log_likelihood,
             bounds,
+            use_jax=self.use_jax,
             **self.options,
         )
         return InferenceData(

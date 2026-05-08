@@ -99,7 +99,11 @@ class Pipeline:
         self._setup_likelihood()
         method = self.config["inference"]["method"]
         options = self.config["inference"].get(method, {})
-        self._inference = Inference(method=method, options=options)
+        self._inference = Inference(
+            method=method,
+            options=options,
+            use_jax=self.config["general"].get("use_jax", False),
+        )
 
     def run(self) -> InferenceData:
         """Run the configured inference backend."""
