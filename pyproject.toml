@@ -32,6 +32,7 @@ dependencies = [
 	"scipy >=1.8.0",
 	"omegaconf>=2.3.0",
 	"corner>=2.2.3",
+	"pycondor>=0.6.1",
 ]
 
 [project.optional-dependencies]

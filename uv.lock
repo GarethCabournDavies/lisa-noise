@@ -1178,6 +1178,7 @@ dependencies = [
     { name = "mojito-processor" },
     { name = "numpy" },
     { name = "omegaconf" },
+    { name = "pycondor" },
     { name = "scipy" },
 ]
 
@@ -1225,6 +1226,7 @@ requires-dist = [
     { name = "omegaconf", specifier = ">=2.3.0" },
     { name = "pre-commit", marker = "extra == 'dev'" },
     { name = "pycbc", marker = "extra == 'extras'" },
+    { name = "pycondor", specifier = ">=0.6.1" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pytest-cov", marker = "extra == 'dev'" },
     { name = "ruff", marker = "extra == 'lint'" },
@@ -1871,6 +1873,18 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/ba/ba/f8a7de43ca577838f2793bf0f248075fd167562f40505be91755b741f8de/pycbc-2.10.0-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:ad0a1ab7cef877cf7495d2ef93d885b2c3167815f71e0c13dc997949dff525a2", size = 4635803, upload-time = "2025-10-26T15:31:56.018Z" },
     { url = "https://files.pythonhosted.org/packages/f1/aa/3430d8157b2b7e8fdea11d573e1e60af590932fd29842383847226a80b1d/pycbc-2.10.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:b2d9633d4db58b0c95d0d95f9cad066c148ede5d6bbb03c6dd42c66e13a6a359", size = 4576600, upload-time = "2025-10-26T15:31:57.378Z" },
     { url = "https://files.pythonhosted.org/packages/9c/41/4380a5e88c58406ee4b493d89b41f0d997fcc78815c990bdfd8fa5784219/pycbc-2.10.0-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9cefbabe5b9052c81b366e43e06d40480b420f7cb5417f574b95d79284dff9fa", size = 9343778, upload-time = "2025-10-26T15:31:59.214Z" },
+]
+
+[[package]]
+name = "pycondor"
+version = "0.6.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "click" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3d/77/e4945d60791eb3c3eb3f4e936022eef9d9ffed494f09d91a9cca5ad8cb20/pycondor-0.6.1.tar.gz", hash = "sha256:b5ae2fe28b1ea03801304c95dc944d61ca7f8745529c8346e639da745413c690", size = 29662, upload-time = "2026-03-02T13:09:12.334Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ce/35/d2c1c310ac7d84b9afabbb7b9d963507bb7321052c2a90067c30c200cc20/pycondor-0.6.1-py3-none-any.whl", hash = "sha256:78b742a2f6aebb4019bdc3b3ef9aae7402ae27bc0b0c87d2d926a2d0a68becc5", size = 36231, upload-time = "2026-03-02T13:09:11.141Z" },
 ]
 
 [[package]]

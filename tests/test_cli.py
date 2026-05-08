@@ -101,9 +101,9 @@ class TestBuildCondor:
         build_condor(cfg, cfg_path, n_segments=3, submit=False)
 
         submit_dir = Path(cfg["general"]["output_directory"]) / "submit"
-        assert (submit_dir / "run.sub").exists()
-        assert (submit_dir / "collect.sub").exists()
-        assert (submit_dir / "pipeline.dag").exists()
+        assert (submit_dir / "run.submit").exists()
+        assert (submit_dir / "collect.submit").exists()
+        assert (submit_dir / "pipeline.submit").exists()
 
     def test_dag_contains_all_segments(self, cfg_path):
         from lisa_noise.cli.schedulers import build_condor
@@ -114,7 +114,7 @@ class TestBuildCondor:
         build_condor(cfg, cfg_path, n_segments=n, submit=False)
 
         dag = (
-            Path(cfg["general"]["output_directory"]) / "submit" / "pipeline.dag"
+            Path(cfg["general"]["output_directory"]) / "submit" / "pipeline.submit"
         ).read_text()
         for i in range(n):
             assert f"segment_{i}" in dag
@@ -127,35 +127,36 @@ class TestBuildCondor:
         build_condor(cfg, cfg_path, n_segments=3, submit=False)
 
         dag = (
-            Path(cfg["general"]["output_directory"]) / "submit" / "pipeline.dag"
+            Path(cfg["general"]["output_directory"]) / "submit" / "pipeline.submit"
         ).read_text()
-        assert "PARENT" in dag
-        assert "CHILD collect" in dag
+        assert "Parent" in dag
+        assert "Child collect" in dag
 
-    def test_run_sub_references_config_path_and_segment_var(self, cfg_path):
+    def test_run_submit_references_config_path(self, cfg_path):
         from lisa_noise.cli.schedulers import build_condor
         from lisa_noise.config import load_config
 
         cfg = load_config(cfg_path)
         build_condor(cfg, cfg_path, n_segments=2, submit=False)
 
-        run_sub = (
-            Path(cfg["general"]["output_directory"]) / "submit" / "run.sub"
+        # The config path appears in the DAG VARS lines (via run_args), not in run.submit
+        dag = (
+            Path(cfg["general"]["output_directory"]) / "submit" / "pipeline.submit"
         ).read_text()
-        assert cfg_path in run_sub
-        assert "$(segment_idx)" in run_sub
+        assert cfg_path in dag
 
-    def test_collect_sub_references_config_path(self, cfg_path):
+    def test_collect_submit_references_config_path(self, cfg_path):
         from lisa_noise.cli.schedulers import build_condor
         from lisa_noise.config import load_config
 
         cfg = load_config(cfg_path)
         build_condor(cfg, cfg_path, n_segments=2, submit=False)
 
-        collect_sub = (
-            Path(cfg["general"]["output_directory"]) / "submit" / "collect.sub"
+        # pycondor puts arguments into DAG VARS lines in pipeline.submit
+        dag = (
+            Path(cfg["general"]["output_directory"]) / "submit" / "pipeline.submit"
         ).read_text()
-        assert cfg_path in collect_sub
+        assert cfg_path in dag
 
     def test_accounting_tag_is_written_to_submit_files(self, cfg_path):
         from lisa_noise.cli.schedulers import build_condor
@@ -165,100 +166,47 @@ class TestBuildCondor:
         build_condor(cfg, cfg_path, n_segments=2, submit=False)
 
         submit_dir = Path(cfg["general"]["output_directory"]) / "submit"
-        run_sub = (submit_dir / "run.sub").read_text()
-        collect_sub = (submit_dir / "collect.sub").read_text()
+        run_submit = (submit_dir / "run.submit").read_text()
+        collect_submit = (submit_dir / "collect.submit").read_text()
 
-        assert "accounting_group      = group.test.lisa_noise" in run_sub
-        assert "accounting_group      = group.test.lisa_noise" in collect_sub
+        assert "accounting_group = group.test.lisa_noise" in run_submit
+        assert "accounting_group = group.test.lisa_noise" in collect_submit
 
     def test_no_submit_does_not_call_condor(self, cfg_path):
+        import pycondor
         from lisa_noise.cli.schedulers import build_condor
         from lisa_noise.config import load_config
 
         cfg = load_config(cfg_path)
-        with patch("lisa_noise.cli.schedulers.subprocess.run") as mock_run:
+        with patch.object(pycondor.Dagman, "submit_dag") as mock_submit:
             build_condor(cfg, cfg_path, n_segments=2, submit=False)
-            mock_run.assert_not_called()
+            mock_submit.assert_not_called()
 
-    def test_submit_calls_condor_submit_dag(self, cfg_path):
+    def test_submit_calls_submit_dag(self, cfg_path):
+        import pycondor
         from lisa_noise.cli.schedulers import build_condor
         from lisa_noise.config import load_config
 
         cfg = load_config(cfg_path)
         mock_result = MagicMock()
         mock_result.returncode = 0
-        with patch(
-            "lisa_noise.cli.schedulers.subprocess.run", return_value=mock_result
-        ) as mock_run:
+        with patch.object(
+            pycondor.Dagman, "submit_dag", return_value=mock_result
+        ) as mock_submit:
             build_condor(cfg, cfg_path, n_segments=2, submit=True)
-            mock_run.assert_called_once()
-            cmd = mock_run.call_args[0][0]
-            assert cmd[0] == "condor_submit_dag"
+            mock_submit.assert_called_once()
 
     def test_submit_dag_failure_exits(self, cfg_path):
+        import pycondor
         from lisa_noise.cli.schedulers import build_condor
         from lisa_noise.config import load_config
 
         cfg = load_config(cfg_path)
         mock_result = MagicMock()
         mock_result.returncode = 1
-        with patch(
-            "lisa_noise.cli.schedulers.subprocess.run", return_value=mock_result
-        ):
+        with patch.object(pycondor.Dagman, "submit_dag", return_value=mock_result):
             with pytest.raises(SystemExit):
                 build_condor(cfg, cfg_path, n_segments=2, submit=True)
-
-    def test_submit_dag_path_passed_to_condor(self, cfg_path):
-        from lisa_noise.cli.schedulers import build_condor
-        from lisa_noise.config import load_config
-
-        cfg = load_config(cfg_path)
-        mock_result = MagicMock()
-        mock_result.returncode = 0
-        with patch(
-            "lisa_noise.cli.schedulers.subprocess.run", return_value=mock_result
-        ) as mock_run:
-            build_condor(cfg, cfg_path, n_segments=1, submit=True)
-            cmd = mock_run.call_args[0][0]
-            expected_dag = str(
-                Path(cfg["general"]["output_directory"]) / "submit" / "pipeline.dag"
-            )
-            assert cmd[1] == expected_dag
-
-
-# ── _build_condor_dag helper ──────────────────────────────────────────────────
-
-
-class TestBuildCondorDag:
-    def test_one_job_per_segment(self):
-        from lisa_noise.cli.schedulers import _build_condor_dag
-
-        lines = _build_condor_dag(4, "run.sub", "collect.sub")
-        job_lines = [line for line in lines if line.startswith("JOB segment_")]
-        assert len(job_lines) == 4
-
-    def test_vars_line_per_segment(self):
-        from lisa_noise.cli.schedulers import _build_condor_dag
-
-        lines = _build_condor_dag(3, "run.sub", "collect.sub")
-        vars_lines = [line for line in lines if line.startswith("VARS segment_")]
-        assert len(vars_lines) == 3
-        assert 'segment_idx="0"' in vars_lines[0]
-
-    def test_collect_job_present(self):
-        from lisa_noise.cli.schedulers import _build_condor_dag
-
-        lines = _build_condor_dag(2, "run.sub", "collect.sub")
-        assert any("JOB collect" in line for line in lines)
-
-    def test_parent_child_ordering(self):
-        from lisa_noise.cli.schedulers import _build_condor_dag
-
-        lines = _build_condor_dag(2, "run.sub", "collect.sub")
-        parent_line = next(line for line in lines if line.startswith("PARENT"))
-        assert "segment_0" in parent_line
-        assert "segment_1" in parent_line
-        assert "CHILD collect" in parent_line
 
 
 # ── Pipeline dispatch ─────────────────────────────────────────────────────────
@@ -307,7 +255,7 @@ class TestCmdSubmit:
 
         cfg = load_config(cfg_path)
         assert (
-            Path(cfg["general"]["output_directory"]) / "submit" / "pipeline.dag"
+            Path(cfg["general"]["output_directory"]) / "submit" / "pipeline.submit"
         ).exists()
 
     def test_zero_segments_exits(self, tmp_path):
@@ -337,16 +285,17 @@ class TestCmdSubmit:
             cmd_submit(args)
 
     def test_submit_flag_propagated_to_condor(self, cfg_path):
+        import pycondor
         from lisa_noise.cli.lisa_noise_pipe import cmd_submit
 
         args = argparse.Namespace(config=cfg_path, scheduler="condor", submit=True)
         mock_result = MagicMock()
         mock_result.returncode = 0
-        with patch(
-            "lisa_noise.cli.schedulers.subprocess.run", return_value=mock_result
-        ) as mock_run:
+        with patch.object(
+            pycondor.Dagman, "submit_dag", return_value=mock_result
+        ) as mock_submit:
             cmd_submit(args)
-            mock_run.assert_called_once()
+            mock_submit.assert_called_once()
 
 
 # ── cmd_run ───────────────────────────────────────────────────────────────────
