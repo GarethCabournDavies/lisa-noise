@@ -92,8 +92,11 @@ class Pipeline:
         self._xp = np
         if self.config["general"].get("use_jax", False):
             import jax.numpy as jnp
+            import jax
 
+            jax.config.update("jax_enable_x64", True)
             self._xp = jnp
+
         self._setup = self.setup_model()
         self._apply_jax()
         self._setup_likelihood()
