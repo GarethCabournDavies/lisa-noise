@@ -13,28 +13,38 @@ class Inference:
         self.method = method
         self.options = options or {}
 
-    def run(self, **kwargs: Any) -> InferenceData:
+    def run(
+        self,
+        log_likelihood: Any,
+        bounds: tuple[np.ndarray, np.ndarray],
+        param_names: list[str] | None = None,
+    ) -> InferenceData:
         """Run inference for the configured method."""
         if self.method == "mle":
-            return self._run_mle(**kwargs)
+            return self._run_mle(log_likelihood, bounds, param_names)
         if self.method == "sampler":
-            return self._run_sampler(**kwargs)
+            return self._run_sampler(log_likelihood, bounds, param_names)
         raise ValueError(
             f"Unknown inference method {self.method!r}. Supported: 'mle', 'sampler'."
         )
 
-    def _run_mle(self, **kwargs: Any) -> InferenceData:
+    def _run_mle(
+        self,
+        log_likelihood: Any,
+        bounds: tuple[np.ndarray, np.ndarray],
+        param_names: list[str] | None,
+    ) -> InferenceData:
         """Run MLE optimisation and return ``InferenceData``."""
         from lisa_noise.inference.mle import find_mle_zoom
 
         result = find_mle_zoom(
-            kwargs["log_likelihood"],
-            kwargs["bounds"],
+            log_likelihood,
+            bounds,
             **self.options,
         )
         return InferenceData(
             method="mle",
-            MLE=_params_to_dict(np.asarray(result.x), kwargs.get("param_names")),
+            MLE=_params_to_dict(np.asarray(result.x), param_names),
             diagnostics={
                 "converged": bool(result.converged),
                 "nit": int(result.nit),
@@ -42,7 +52,12 @@ class Inference:
             },
         )
 
-    def _run_sampler(self, **kwargs: Any) -> InferenceData:
+    def _run_sampler(
+        self,
+        log_likelihood: Any,
+        bounds: tuple[np.ndarray, np.ndarray],
+        param_names: list[str] | None,
+    ) -> InferenceData:
         """Run sampler backend and return ``InferenceData``.
 
         The sampler module is intentionally behind one adapter entry point.
