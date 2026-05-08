@@ -266,19 +266,19 @@ class TestBuildCondorDag:
 
 class TestPipelineDispatch:
     def test_modelled_returns_modelled_pipeline(self, cfg_path):
-        from lisa_noise.cli.pipeline import ModelledPipeline, Pipeline
+        from lisa_noise.pipeline.pipeline import ModelledPipeline, Pipeline
 
         pipe = Pipeline.from_config(cfg_path, segment_idx=0)
         assert isinstance(pipe, ModelledPipeline)
 
     def test_segment_idx_stored_on_config(self, cfg_path):
-        from lisa_noise.cli.pipeline import Pipeline
+        from lisa_noise.pipeline.pipeline import Pipeline
 
         pipe = Pipeline.from_config(cfg_path, segment_idx=2)
-        assert pipe.config["segment_idx"] == 2
+        assert pipe.segment_idx == 2
 
     def test_unknown_model_raises_value_error(self, tmp_path):
-        from lisa_noise.cli.pipeline import Pipeline
+        from lisa_noise.pipeline.pipeline import Pipeline
 
         path = tmp_path / "bad.yaml"
         OmegaConf.save(OmegaConf.create({"general": {"model": "bogus"}}), path)
@@ -286,7 +286,7 @@ class TestPipelineDispatch:
             Pipeline.from_config(str(path), segment_idx=0)
 
     def test_error_message_lists_available_types(self, tmp_path):
-        from lisa_noise.cli.pipeline import Pipeline
+        from lisa_noise.pipeline.pipeline import Pipeline
 
         path = tmp_path / "bad.yaml"
         OmegaConf.save(OmegaConf.create({"general": {"model": "bogus"}}), path)
@@ -358,7 +358,7 @@ class TestCmdRun:
 
         mock_pipe = MagicMock()
         with patch(
-            "lisa_noise.cli.pipeline.Pipeline.from_config",
+            "lisa_noise.pipeline.pipeline.Pipeline.from_config",
             return_value=mock_pipe,
         ):
             args = argparse.Namespace(config=cfg_path, segment=1)
@@ -373,7 +373,7 @@ class TestCmdRun:
 
         mock_pipe = MagicMock()
         with patch(
-            "lisa_noise.cli.pipeline.Pipeline.from_config",
+            "lisa_noise.pipeline.pipeline.Pipeline.from_config",
             return_value=mock_pipe,
         ) as mock_from_config:
             args = argparse.Namespace(config=cfg_path, segment=7)
@@ -386,7 +386,7 @@ class TestCmdRun:
 
         pipes = [MagicMock(), MagicMock(), MagicMock()]
         with patch(
-            "lisa_noise.cli.pipeline.Pipeline.from_config",
+            "lisa_noise.pipeline.pipeline.Pipeline.from_config",
             side_effect=pipes,
         ) as mock_from_config:
             args = argparse.Namespace(config=cfg_path, segment=None)
