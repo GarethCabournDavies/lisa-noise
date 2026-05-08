@@ -5,14 +5,15 @@ general:
   input_file: "" 
   output_directory: "./"
   overwrite: false     # if true, delete any existing backend and restart
+  use_jax: false
 
 # ── Prior ─────────────────────────────────────────────────────────────────────
 prior:
   width_dex: 20.0   # full width of the uniform prior on each knot in log10 units
 
-# ── MCMC sampler (eryn EnsembleSampler) ───────────────────────────────────────
+# ── Inference ─────────────────────────────────────────────────────────────────
 inference:
-  method: "sampler"  # "sampler" or "mle"
+  method: "mle"  # "mle" or "sampler"
   sampler:
     name: "Eryn"
     n_walkers: 40     # number of ensemble walkers
