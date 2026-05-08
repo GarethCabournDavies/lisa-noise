@@ -7,6 +7,8 @@ from __future__ import annotations
 import numpy as np
 from MojitoProcessor.io.read import load_processed
 
+from lisa_noise.pipeline.dataclasses import SegmentData
+
 
 def load_segment(
     data_file: str,
@@ -23,19 +25,11 @@ def load_segment(
         Index of the segment to extract (``segment0``, ``segment1``, …).
     science_band : (f_min, f_max)
         Frequency band in Hz used to crop the FFT output.
-    processing_cfg : dict
-        Fully resolved processing kwargs for ``process_pipeline``.
-        Comes from ``config.processing`` after ``load_config`` merges
-        package defaults with any user overrides.
 
     Returns
     -------
-    freq_sci : ndarray, shape (Nf,)
-    data_arr : ndarray, shape (Nf, 3)   — complex FFT of X, Y, Z
-    N        : int                       — number of time samples
-    delta_t  : float                     — sample interval in seconds
-    t0       : float                     — segment start epoch (TCB seconds)
-    raw_data : dict                      — full Mojito data dict (needed by TDI2NoiseModel)
+    SegmentData
+        Loaded and science-band-cropped segment ready for model setup.
     """
 
     processed_data, metadata = load_processed(data_file, segment_ids=[segment_idx])
@@ -60,12 +54,13 @@ def load_segment(
         [fft_dict["X"][mask], fft_dict["Y"][mask], fft_dict["Z"][mask]]
     )
 
-    return (
-        freq_sci,
-        data_arr,
-        int(noise_data.N),
-        float(noise_data.dt),
-        float(noise_data.t0),
-        processed_data,
-        ltts,
+    return SegmentData(
+        segment_idx=int(segment_idx),
+        input_file=str(data_file),
+        freq=freq_sci,
+        data_xyz=data_arr,
+        n_samples=int(noise_data.N),
+        delta_t=float(noise_data.dt),
+        t0=float(noise_data.t0),
+        ltts=ltts,
     )

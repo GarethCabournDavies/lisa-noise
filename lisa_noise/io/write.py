@@ -2,39 +2,57 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
-
 import h5py
 import numpy as np
 
-from lisa_noise.inference.dataclasses import InferenceData, InferenceMetadata
+from lisa_noise.pipeline.dataclasses import PipelineResult
 
 
-def write_inference_result(
-    filepath: str,
-    metadata: InferenceMetadata,
-    data: InferenceData,
-) -> None:
-    """Write inference metadata and results to HDF5.
+def write_inference_result(filepath: str, result: PipelineResult) -> None:
+    """Write a :class:`~lisa_noise.pipeline.dataclasses.PipelineResult` to HDF5.
+
+    Layout
+    ------
+    /
+      attrs: schema_version
+      metadata/
+        attrs: model_name, segment_idx, method, science_band
+        param_names  (dataset, string array)
+      inference/
+        mle/         (one attr per parameter name)
+        diagnostics/ (optional, one attr per key)
+        samples      (optional dataset)
+      extras/        (optional, mode-specific metadata)
 
     Parameters
     ----------
     filepath
         Output HDF5 path.
-    metadata
-        :class:`~lisa_noise.inference.dataclasses.InferenceMetadata` instance.
-    data
-        :class:`~lisa_noise.inference.dataclasses.InferenceData` instance.
+    result
+        :class:`~lisa_noise.pipeline.dataclasses.PipelineResult` instance.
     """
     with h5py.File(filepath, "w") as f:
-        _write_mapping(f.create_group("metadata"), asdict(metadata))
+        f.attrs["schema_version"] = result.schema_version
+
+        meta = f.create_group("metadata")
+        meta.attrs["model_name"] = result.model_name
+        meta.attrs["segment_idx"] = result.segment_idx
+        meta.attrs["method"] = result.method
+        meta.attrs["science_band"] = result.science_band
+        meta.create_dataset(
+            "param_names",
+            data=np.array(result.param_names, dtype="S"),
+        )
+
         grp = f.create_group("inference")
-        _write_mapping(grp.create_group("MLE"), data.MLE)
-        if data.diagnostics:
-            _write_mapping(grp.create_group("diagnostics"), data.diagnostics)
-        if data.samples is not None:
-            grp.create_dataset("samples", data=np.asarray(data.samples))
-        grp.attrs["method"] = data.method
+        _write_mapping(grp.create_group("mle"), result.mle)
+        if result.diagnostics:
+            _write_mapping(grp.create_group("diagnostics"), result.diagnostics)
+        if result.samples is not None:
+            grp.create_dataset("samples", data=np.asarray(result.samples))
+
+        if result.extras:
+            _write_mapping(f.create_group("extras"), result.extras)
 
 
 def write_mle(
@@ -47,7 +65,11 @@ def write_mle(
     segment: str = "segment0",
     science_band: tuple = (1e-4, 1e-1),
 ) -> None:
-    """Write MLE results to an HDF5 file. WILL REFACTOR INTO PIPELINE LATER
+    """Write MLE results to an HDF5 file.
+
+    .. deprecated::
+        Use :func:`write_inference_result` with a
+        :class:`~lisa_noise.pipeline.dataclasses.PipelineResult` instead.
 
     Parameters
     ----------
