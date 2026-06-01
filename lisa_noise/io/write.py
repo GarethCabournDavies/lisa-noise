@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import h5py
 import numpy as np
 
@@ -18,6 +20,9 @@ def write_inference_result(filepath: str, result: PipelineResult) -> None:
       metadata/
         attrs: model_name, segment_idx, method, science_band
         param_names  (dataset, string array)
+      geometry/
+        attrs: t0
+        ltts         (dataset, (6,) evaluated light travel times)
       inference/
         mle/         (one attr per parameter name)
         diagnostics/ (optional, one attr per key)
@@ -44,6 +49,11 @@ def write_inference_result(filepath: str, result: PipelineResult) -> None:
             data=np.array(result.param_names, dtype="S"),
         )
 
+        if result.geometry:
+            geo = f.create_group("geometry")
+            geo.attrs["t0"] = float(result.geometry["t0"])
+            geo.create_dataset("ltts", data=np.asarray(result.geometry["ltts"]))
+
         grp = f.create_group("inference")
         _write_mapping(grp.create_group("mle"), result.mle)
         if result.diagnostics:
@@ -53,6 +63,36 @@ def write_inference_result(filepath: str, result: PipelineResult) -> None:
 
         if result.extras:
             _write_mapping(f.create_group("extras"), result.extras)
+
+
+def collect_segments(output_dir: str, out_path: str) -> None:
+    """Merge per-segment output files into one combined HDF5.
+
+    Reads every ``segment_*.h5`` in ``output_dir`` and copies each into its own
+    group of ``out_path`` (one group per segment, mirroring the per-segment
+    layout). The combined file is the product consumed by
+    :func:`lisa_noise.io.read.get_XYZ_cov`.
+
+    Parameters
+    ----------
+    output_dir : str
+        Directory containing ``segment_*.h5`` files written by
+        :func:`write_inference_result`.
+    out_path : str
+        Path for the combined output file (overwritten if it exists).
+    """
+    seg_files = sorted(Path(output_dir).glob("segment_*.h5"))
+    if not seg_files:
+        raise FileNotFoundError(f"No segment_*.h5 files found in {output_dir!r}.")
+
+    with h5py.File(out_path, "w") as out:
+        for seg_file in seg_files:
+            with h5py.File(seg_file, "r") as src:
+                grp = out.create_group(seg_file.stem)
+                for key in src:
+                    src.copy(key, grp)
+                if "schema_version" in src.attrs:
+                    out.attrs["schema_version"] = src.attrs["schema_version"]
 
 
 def write_mle(

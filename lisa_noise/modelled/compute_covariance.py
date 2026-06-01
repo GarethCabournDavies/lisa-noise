@@ -16,7 +16,7 @@ during MCMC.
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy.constants import c as SPEED_OF_LIGHT
@@ -27,11 +27,15 @@ from segwo.cov import construct_mixing_from_pytdi
 
 from lisa_noise.spline import eval_spline_from_basis, spline_basis
 
+if TYPE_CHECKING:
+    from lisa_noise.pipeline.dataclasses import PipelineResult
+
 _LOG10 = math.log(10.0)  # precomputed scalar, avoids repeated math.log calls
 
 # Fixed TDI-2 XYZ configuration — segwo link order [12, 23, 31, 13, 32, 21]
 _MEASUREMENTS = ["eta_12", "eta_23", "eta_31", "eta_13", "eta_32", "eta_21"]
 _TDI_COMBINATIONS = [X2_ETA, Y2_ETA, Z2_ETA]
+_LTT_KEYS = ["12", "23", "31", "13", "32", "21"]
 
 
 def _interpolate_ltts(data: dict, t0: float) -> np.ndarray:
@@ -145,6 +149,10 @@ class TDI2NoiseModel:
         # Opposite-arm pairs (i_idx, j_idx):
         #   eta_12(0) ↔ eta_21(5),  eta_23(1) ↔ eta_32(4),  eta_31(2) ↔ eta_13(3)
         ltts_flat = ltts[0]  # (6,)
+        # Evaluated light travel times at t0, segwo link order [12,23,31,13,32,21].
+        # Stored as numpy so it can be persisted to the output file for later
+        # covariance reconstruction.
+        self.ltts = np.asarray(ltts_flat)
         omega_np = 2 * np.pi * freq  # (Nf,)
         M_np_0 = M_np[0]  # (Nf, 3, 6)
 
@@ -234,3 +242,54 @@ class TDI2NoiseModel:
             S_tma_frac[:, xp.newaxis, xp.newaxis] * self._tma_kernel
             + S_oms_frac[:, xp.newaxis, xp.newaxis] * self._oms_kernel
         )
+
+
+def covariance_from_result(result: PipelineResult, frequency: np.ndarray) -> np.ndarray:
+    """Rebuild the TDI-2 XYZ covariance from a stored modelled result.
+
+    Reconstructs the spline knots (free values from the best-fit ``mle``, ghost
+    values from the stored knot values) and the LTT geometry, then evaluates
+    :class:`TDI2NoiseModel` on ``frequency``.
+
+    Parameters
+    ----------
+    result : PipelineResult
+        A ``modelled`` result read back from disk.
+    frequency : (Nf,) ndarray
+        Frequency grid in Hz.
+
+    Returns
+    -------
+    (Nf, 3, 3) complex ndarray
+        XYZ noise covariance at the best-fit parameters.
+    """
+    frequency = np.asarray(frequency)
+    knot_data = result.extras["knots"]
+    knots = {
+        "tma": {
+            "freq": np.asarray(knot_data["tma_freq"]),
+            "log10_value": np.asarray(knot_data["tma_log10_value"]),
+            "ghost_mask": np.asarray(knot_data["tma_ghost_mask"]).astype(bool),
+        },
+        "oms": {
+            "freq": np.asarray(knot_data["oms_freq"]),
+            "log10_value": np.asarray(knot_data["oms_log10_value"]),
+            "ghost_mask": np.asarray(knot_data["oms_ghost_mask"]).astype(bool),
+        },
+    }
+
+    # Free-knot values come from the fit, ordered as in param_names (tma then oms).
+    params = np.array([result.mle[name] for name in result.param_names])
+
+    # Wrap the stored (constant-in-time) LTT scalars in a minimal metadata dict.
+    # _interpolate_ltts needs >= 2 points; duplicating the value at two bracketing
+    # times gives a constant interpolant returning the stored scalar at t0.
+    t0 = float(result.geometry["t0"])
+    ltts = np.asarray(result.geometry["ltts"])
+    data = {
+        "ltt_times": np.array([t0 - 1.0, t0 + 1.0]),
+        "ltts": {k: np.array([v, v]) for k, v in zip(_LTT_KEYS, ltts)},
+    }
+
+    model = TDI2NoiseModel(frequency, data, knots, t0=t0)
+    return model(frequency, params)

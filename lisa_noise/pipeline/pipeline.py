@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 import numpy as np
-from lisa_noise.io.read import load_segment
 from lisa_noise.likelihood.likelihood import log_likelihood
 from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
 from lisa_noise.modelled.knots import build_knots
@@ -43,6 +42,8 @@ class Pipeline:
 
     def _load_data(self) -> None:
         """Load and process the data file into a SegmentData."""
+        from lisa_noise.io.read import load_segment
+
         self._segment: SegmentData = load_segment(
             self.config["general"]["input_file"],
             self.segment_idx,
@@ -138,6 +139,10 @@ class Pipeline:
             mle=self._inference_result.MLE,
             diagnostics=self._inference_result.diagnostics,
             samples=self._inference_result.samples,
+            geometry={
+                "t0": float(self._setup.t0),
+                "ltts": np.asarray(self._setup.ltts),
+            },
             extras=self._setup.output_extras,
         )
         write_inference_result(str(output_file), result)
@@ -205,11 +210,15 @@ class ModelledPipeline(Pipeline):
             bounds=bounds,
             param_names=param_names,
             mask=mask,
+            t0=float(self._segment.t0),
+            ltts=np.asarray(model.ltts),
             output_extras={
                 "knots": {
                     "tma_freq": tma["freq"].tolist(),
+                    "tma_log10_value": tma["log10_value"].tolist(),
                     "tma_ghost_mask": tma["ghost_mask"].astype(int).tolist(),
                     "oms_freq": oms["freq"].tolist(),
+                    "oms_log10_value": oms["log10_value"].tolist(),
                     "oms_ghost_mask": oms["ghost_mask"].astype(int).tolist(),
                 }
             },

@@ -74,9 +74,15 @@ class SetupData:
         Human-readable name for each free parameter, same ordering as ``x0``.
     mask
         Boolean frequency mask applied inside the likelihood, or ``None``.
+    t0
+        Segment start epoch (TCB seconds) at which the LTTs were evaluated.
+    ltts
+        Light travel times evaluated at ``t0``, shape ``(6,)`` in segwo link
+        order ``[12, 23, 31, 13, 32, 21]``. Persisted so the covariance can be
+        rebuilt from the output file alone.
     output_extras
         Mode-specific metadata passed through to ``PipelineResult.extras``.
-        For ``modelled`` this contains knot frequencies and ghost masks.
+        For ``modelled`` this contains knot frequencies, ghost masks and values.
     """
 
     model_name: str
@@ -86,6 +92,8 @@ class SetupData:
     bounds: tuple[np.ndarray, np.ndarray]
     param_names: list[str]
     mask: np.ndarray | None = None
+    t0: float = 0.0
+    ltts: np.ndarray | None = None
     output_extras: dict[str, Any] = field(default_factory=dict)
 
 
@@ -116,6 +124,10 @@ class PipelineResult:
         Convergence / run diagnostics, e.g. ``{"converged": True, "nit": 42}``.
     samples
         Posterior samples array, ``None`` until sampler is implemented.
+    geometry
+        Detector geometry needed to rebuild the covariance: ``t0`` (epoch in
+        TCB seconds) and ``ltts`` (shape ``(6,)`` evaluated light travel times
+        in segwo link order). Model-agnostic.
     extras
         Mode-specific metadata, e.g. knot information for ``modelled``.
     """
@@ -129,4 +141,5 @@ class PipelineResult:
     mle: dict[str, float]
     diagnostics: dict[str, Any] | None = None
     samples: np.ndarray | None = None
+    geometry: dict[str, Any] = field(default_factory=dict)
     extras: dict[str, Any] = field(default_factory=dict)
