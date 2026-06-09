@@ -4,7 +4,7 @@ from typing import Callable
 import numpy as np
 import scipy.optimize
 
-Bounds = tuple[np.ndarray, np.ndarray]  # (lb, ub)
+from lisa_noise.types import Bounds
 
 
 @dataclass(frozen=True)

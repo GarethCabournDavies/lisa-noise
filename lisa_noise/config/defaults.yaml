@@ -11,6 +11,14 @@ general:
 prior:
   width_dex: 20.0   # full width of the uniform prior on each knot in log10 units
 
+# ── Instrument defaults ───────────────────────────────────────────────────────
+instrument:
+  testmass_asds: 3.0e-15      # m/s²/√Hz
+  testmass_fknees: 0.4e-3     # Hz
+  testmass_fbreak: 8.0e-3     # Hz
+  oms_sci_carrier_asds: 15.0e-12  # m/√Hz
+  oms_fknees: 2.0e-3          # Hz
+
 # ── Inference ─────────────────────────────────────────────────────────────────
 inference:
   method: "mle"  # "mle" or "sampler"

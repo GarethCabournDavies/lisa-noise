@@ -11,8 +11,7 @@ below the crossover frequency (wider prior there), OMS above it.
 """
 
 import numpy as np
-
-Bounds = tuple[np.ndarray, np.ndarray]  # (lb, ub)
+from lisa_noise.types import Bounds
 
 
 def build_bounds(

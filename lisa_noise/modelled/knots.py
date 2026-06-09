@@ -11,14 +11,6 @@ build_knots    -- place knots and return knot dict with initial log10 values
 
 import numpy as np
 
-DEFAULT_INSTRU_CFG = {
-    "testmass_asds": 3.0e-15,  # m/s²/√Hz
-    "testmass_fknees": 0.4e-3,  # Hz
-    "testmass_fbreak": 8e-3,  # Hz
-    "oms_sci_carrier_asds": 15.0e-12,  # m/√Hz
-    "oms_fknees": 2e-3,  # Hz
-}
-
 
 def psds_from_cfg(freq, instru_cfg=None):
     """Evaluate parametric TMA and OMS noise PSDs from an instrument config.
@@ -30,7 +22,7 @@ def psds_from_cfg(freq, instru_cfg=None):
     freq : (N,) array
         Frequencies in Hz.
     instru_cfg : dict, optional
-        Overrides for ``DEFAULT_INSTRU_CFG``.
+        Instrument configuration dict. If None, loaded from package defaults.
 
     Returns
     -------
@@ -39,7 +31,11 @@ def psds_from_cfg(freq, instru_cfg=None):
     S_oms : (N,) array
         OMS displacement PSD, m²/Hz.
     """
-    cfg = {**DEFAULT_INSTRU_CFG, **(instru_cfg or {})}
+    if instru_cfg is None:
+        from lisa_noise.config import load_config
+
+        instru_cfg = load_config()["instrument"]
+    cfg = instru_cfg
     S_tma = (
         cfg["testmass_asds"] ** 2
         * (1 + (cfg["testmass_fknees"] / freq) ** 2)
