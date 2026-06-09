@@ -23,6 +23,7 @@ def psds_from_cfg(freq, instru_cfg=None):
         Frequencies in Hz.
     instru_cfg : dict, optional
         Instrument configuration dict. If None, loaded from package defaults.
+        If provided, merged with defaults (overrides only specified keys).
 
     Returns
     -------
@@ -31,11 +32,10 @@ def psds_from_cfg(freq, instru_cfg=None):
     S_oms : (N,) array
         OMS displacement PSD, m²/Hz.
     """
-    if instru_cfg is None:
-        from lisa_noise.config import load_config
+    from lisa_noise.config import load_config
 
-        instru_cfg = load_config()["instrument"]
-    cfg = instru_cfg
+    defaults = load_config()["instrument"]
+    cfg = {**defaults, **(instru_cfg or {})}
     S_tma = (
         cfg["testmass_asds"] ** 2
         * (1 + (cfg["testmass_fknees"] / freq) ** 2)
