@@ -54,8 +54,16 @@ def cmd_run(args: argparse.Namespace) -> None:
 
 
 def cmd_collect(args: argparse.Namespace) -> None:
-    """Collect per-segment PSD summaries into a (3, 3, Nf, Nt) array."""
-    return None
+    """Collect per-segment result files into a single combined HDF5 file."""
+    from lisa_noise.io import collect_segments
+
+    config = load_config(args.config)
+    output_dir = config["general"]["output_directory"]
+    out_path = os.path.join(output_dir, "combined_results.h5")
+
+    print(f"Collecting segment_*.h5 files from {output_dir}")
+    collect_segments(output_dir, out_path)
+    print(f"Combined results written to {out_path}")
 
 
 def main() -> None:
