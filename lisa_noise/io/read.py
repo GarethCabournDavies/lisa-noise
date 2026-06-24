@@ -69,6 +69,28 @@ def load_segment(
     )
 
 
+def count_segments(data_file: str) -> int:
+    """Return the number of processed segments in a Mojito L1 HDF5 file.
+
+    Counts the ``/processed/segment*`` groups directly without reconstructing
+    any segment, so it is cheap enough to call at submit time.
+
+    Parameters
+    ----------
+    data_file : str
+        Path to the Mojito L1 HDF5 file.
+
+    Returns
+    -------
+    int
+        Number of segments available in the file.
+    """
+    with h5py.File(data_file, "r") as f:
+        if "processed" not in f:
+            return 0
+        return sum(1 for key in f["processed"] if key.startswith("segment"))
+
+
 def _decode(value: Any) -> Any:
     """Decode HDF5 byte strings (and arrays of them) to str."""
     if isinstance(value, bytes):

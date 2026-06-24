@@ -1,8 +1,8 @@
 
 general:
   model: "modelled"
-  n_segments: 10
-  input_file: "" 
+  n_segments: "all"   # "all" = every segment in the data file, or an int for the first N
+  input_file: ""
   output_directory: "./"
   overwrite: false     # if true, delete any existing backend and restart
   use_jax: false

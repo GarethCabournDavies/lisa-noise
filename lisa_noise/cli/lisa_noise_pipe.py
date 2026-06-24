@@ -7,6 +7,21 @@ from lisa_noise.cli.schedulers import build_condor, build_slurm
 from lisa_noise.config import load_config, validate_config
 
 
+def _resolve_n_segments(config: dict) -> int:
+    """Resolve ``general.n_segments`` to a concrete count.
+
+    Accepts an integer (process the first N segments) or the string ``"all"``
+    (query the data file and use every segment). ``"all"`` is the safe default
+    since it cannot drift out of sync with the file.
+    """
+    nseg = config["general"]["n_segments"]
+    if isinstance(nseg, str) and nseg.strip().lower() == "all":
+        from lisa_noise.io import count_segments
+
+        return count_segments(config["general"]["input_file"])
+    return int(nseg)
+
+
 def _run_segment(config_path: str, segment_idx: int) -> None:
     """Run inference for a single segment."""
     from lisa_noise.pipeline.pipeline import Pipeline
@@ -23,7 +38,7 @@ def cmd_submit(args: argparse.Namespace) -> None:
     config = load_config(args.config)
     validate_config(config)
 
-    n_segments = int(config["general"]["n_segments"])
+    n_segments = _resolve_n_segments(config)
     print(f"Found {n_segments} segments.")
 
     if n_segments == 0:
@@ -44,7 +59,7 @@ def cmd_run(args: argparse.Namespace) -> None:
         return
 
     config = load_config(args.config)
-    n_segments = int(config["general"]["n_segments"])
+    n_segments = _resolve_n_segments(config)
     if n_segments == 0:
         sys.exit("No segments found — check your config and data file.")
 

@@ -370,3 +370,40 @@ class TestCmdRun:
         for pipe in pipes:
             pipe.execute.assert_called_once()
             pipe.save.assert_called_once_with(pipe.execute.return_value)
+
+
+# ── n_segments resolution ─────────────────────────────────────────────────────
+
+
+def _make_data_file(path, n):
+    """Write a minimal Mojito-layout file with ``n`` processed segments."""
+    import h5py
+
+    with h5py.File(path, "w") as f:
+        processed = f.create_group("processed")
+        for i in range(n):
+            processed.create_group(f"segment{i}")
+
+
+class TestResolveNSegments:
+    def test_explicit_int_used_verbatim(self, tmp_path):
+        from lisa_noise.cli.lisa_noise_pipe import _resolve_n_segments
+
+        config = {"general": {"n_segments": 4, "input_file": "ignored.h5"}}
+        assert _resolve_n_segments(config) == 4
+
+    def test_all_counts_segments_in_file(self, tmp_path):
+        from lisa_noise.cli.lisa_noise_pipe import _resolve_n_segments
+
+        data_file = tmp_path / "data.h5"
+        _make_data_file(data_file, 5)
+        config = {"general": {"n_segments": "all", "input_file": str(data_file)}}
+        assert _resolve_n_segments(config) == 5
+
+    def test_all_is_case_insensitive(self, tmp_path):
+        from lisa_noise.cli.lisa_noise_pipe import _resolve_n_segments
+
+        data_file = tmp_path / "data.h5"
+        _make_data_file(data_file, 2)
+        config = {"general": {"n_segments": "ALL", "input_file": str(data_file)}}
+        assert _resolve_n_segments(config) == 2
