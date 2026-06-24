@@ -1,4 +1,5 @@
 from __future__ import annotations
+import time
 from typing import Any
 import numpy as np
 from dataclasses import dataclass, field
@@ -26,6 +27,7 @@ class InferenceData:
         Ordered parameter names labelling the MLE keys and sample columns.
     diagnostics
         Optional convergence / run diagnostics (e.g. ``converged``, ``nit``).
+        Always includes ``runtime_seconds``, the wall-clock time the backend ran.
     """
 
     method: str
@@ -89,12 +91,14 @@ class Inference:
         """Run MLE optimisation and return ``InferenceData``."""
         from lisa_noise.inference.mle import find_mle_zoom
 
+        t_start = time.perf_counter()
         result = find_mle_zoom(
             log_likelihood,
             bounds,
             use_jax=self.use_jax,
             **self._resolved_options(),
         )
+        runtime_seconds = time.perf_counter() - t_start
         return InferenceData(
             method="mle",
             MLE=_params_to_dict(result.x, param_names),
@@ -103,6 +107,7 @@ class Inference:
                 "converged": bool(result.converged),
                 "nit": int(result.nit),
                 "log_likelihood": float(result.log_likelihood),
+                "runtime_seconds": float(runtime_seconds),
             },
         )
 
@@ -118,7 +123,9 @@ class Inference:
         """
         from lisa_noise.inference.sampler import run_sampler
 
+        t_start = time.perf_counter()
         result = run_sampler(log_likelihood, bounds, **self._resolved_options())
+        runtime_seconds = time.perf_counter() - t_start
         return InferenceData(
             method="mcmc",
             MLE=_params_to_dict(result.mle, param_names),
@@ -128,6 +135,7 @@ class Inference:
                 "log_likelihood": result.log_likelihood,
                 "acceptance_fraction": result.acceptance_fraction,
                 "n_steps": result.n_steps,
+                "runtime_seconds": float(runtime_seconds),
             },
         )
 
