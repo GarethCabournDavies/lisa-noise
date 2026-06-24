@@ -8,7 +8,7 @@ class InferenceData:
     """Internal inference outputs returned by the inference backend.
 
     This is an internal type used within the inference package.
-    The pipeline assembles a :class:`~lisa_noise.pipeline.dataclasses.PipelineResult`
+    The pipeline assembles a :class:`~lisa_noise.types.PipelineResult`
     from this alongside setup metadata before writing to disk.
 
     Parameters

@@ -14,7 +14,7 @@ from segwo.cov import construct_mixing_from_pytdi
 from lisa_noise.spline import eval_spline_from_basis, spline_basis
 
 if TYPE_CHECKING:
-    from lisa_noise.pipeline.dataclasses import PipelineResult
+    from lisa_noise.types import PipelineResult
 
 _LOG10 = math.log(10.0)  # precomputed scalar, avoids repeated math.log calls
 

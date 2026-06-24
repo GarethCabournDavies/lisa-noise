@@ -5,7 +5,7 @@ from lisa_noise.io.read import get_XYZ_cov, read_inference_result
 from lisa_noise.io.write import collect_segments, write_inference_result
 from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
 from lisa_noise.modelled.knots import build_knots
-from lisa_noise.pipeline.dataclasses import PipelineResult
+from lisa_noise.types import PipelineResult
 
 
 @pytest.fixture

@@ -9,7 +9,7 @@ from typing import Any
 import h5py
 import numpy as np
 
-from lisa_noise.pipeline.dataclasses import PipelineResult, SegmentData
+from lisa_noise.types import PipelineResult, SegmentData
 
 
 def load_segment(

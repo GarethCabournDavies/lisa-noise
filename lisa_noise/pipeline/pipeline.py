@@ -1,6 +1,6 @@
 # Licensed under an apache style license -- see LICENSE.md
 from __future__ import annotations
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 import numpy as np
@@ -12,9 +12,57 @@ from lisa_noise.modelled.prior import build_bounds
 from lisa_noise.inference import Inference, InferenceData
 from lisa_noise.io.write import write_inference_result
 from lisa_noise.config import load_config
-from lisa_noise.pipeline.dataclasses import SegmentData, SetupData, PipelineResult
+from lisa_noise.types import SegmentData, PipelineResult
 
 _PIPELINE_TYPES: dict[str, type[Pipeline]] = {}
+
+
+@dataclass
+class SetupData:
+    """Model-setup output assembled by each pipeline mode.
+
+    Pipeline-internal: produced by :meth:`Pipeline.setup_model` and consumed
+    within :meth:`Pipeline.execute`. The cross-layer contracts that flow in and
+    out of the pipeline (``SegmentData``, ``PipelineResult``) live in
+    :mod:`lisa_noise.types`.
+
+    Parameters
+    ----------
+    model_name
+        Pipeline mode identifier, e.g. ``"modelled"``.
+    science_band
+        ``(f_min, f_max)`` in Hz.
+    model_callable
+        Callable noise model, e.g. a ``TDI2NoiseModel`` instance.
+    x0
+        Initial parameter vector (log₁₀ PSD at free knots, TMA then OMS).
+    bounds
+        ``(lower, upper)`` arrays for the optimiser, same ordering as ``x0``.
+    param_names
+        Human-readable name for each free parameter, same ordering as ``x0``.
+    mask
+        Boolean frequency mask applied inside the likelihood, or ``None``.
+    t0
+        Segment start epoch (TCB seconds) at which the LTTs were evaluated.
+    ltts
+        Light travel times evaluated at ``t0``, shape ``(6,)`` in segwo link
+        order ``[12, 23, 31, 13, 32, 21]``. Persisted so the covariance can be
+        rebuilt from the output file alone.
+    output_extras
+        Mode-specific metadata passed through to ``PipelineResult.extras``.
+        For ``modelled`` this contains knot frequencies, ghost masks and values.
+    """
+
+    model_name: str
+    science_band: tuple[float, float]
+    model_callable: Any
+    x0: np.ndarray
+    bounds: tuple[np.ndarray, np.ndarray]
+    param_names: list[str]
+    mask: np.ndarray | None = None
+    t0: float = 0.0
+    ltts: np.ndarray | None = None
+    output_extras: dict[str, Any] = field(default_factory=dict)
 
 
 # ── Stage helpers (pure functions; inputs in, outputs out) ────────────────────

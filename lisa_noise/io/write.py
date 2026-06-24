@@ -7,11 +7,11 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from lisa_noise.pipeline.dataclasses import PipelineResult
+from lisa_noise.types import PipelineResult
 
 
 def write_inference_result(filepath: str, result: PipelineResult) -> None:
-    """Write a :class:`~lisa_noise.pipeline.dataclasses.PipelineResult` to HDF5.
+    """Write a :class:`~lisa_noise.types.PipelineResult` to HDF5.
 
     Layout
     ------
@@ -34,7 +34,7 @@ def write_inference_result(filepath: str, result: PipelineResult) -> None:
     filepath
         Output HDF5 path.
     result
-        :class:`~lisa_noise.pipeline.dataclasses.PipelineResult` instance.
+        :class:`~lisa_noise.types.PipelineResult` instance.
     """
     with h5py.File(filepath, "w") as f:
         f.attrs["schema_version"] = result.schema_version
@@ -109,7 +109,7 @@ def write_mle(
 
     .. deprecated::
         Use :func:`write_inference_result` with a
-        :class:`~lisa_noise.pipeline.dataclasses.PipelineResult` instead.
+        :class:`~lisa_noise.types.PipelineResult` instead.
 
     Parameters
     ----------
