@@ -284,6 +284,29 @@ class TestCmdSubmit:
         with pytest.raises(SystemExit):
             cmd_submit(args)
 
+    def test_invalid_config_rejected_before_building(self, tmp_path):
+        from lisa_noise.cli.lisa_noise_pipe import cmd_submit
+
+        path = tmp_path / "bad.yaml"
+        OmegaConf.save(
+            OmegaConf.create(
+                {
+                    "general": {
+                        "n_segments": 3,
+                        "input_file": "",  # required — must fail validation
+                        "output_directory": str(tmp_path / "out"),
+                        "model": "modelled",
+                    },
+                }
+            ),
+            path,
+        )
+        args = argparse.Namespace(config=str(path), scheduler="condor", submit=False)
+        # Fails at the submit boundary, not later on the cluster, and writes nothing.
+        with pytest.raises(ValueError):
+            cmd_submit(args)
+        assert not (tmp_path / "out" / "submit").exists()
+
     def test_submit_flag_propagated_to_condor(self, cfg_path):
         import pycondor
         from lisa_noise.cli.lisa_noise_pipe import cmd_submit
