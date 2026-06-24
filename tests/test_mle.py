@@ -5,7 +5,7 @@ import pytest
 import jax.numpy as jnp
 
 from lisa_noise.modelled.prior import build_bounds
-from lisa_noise.sampler.mle import (
+from lisa_noise.inference.mle import (
     MLEResult,
     find_mle,
     find_mle_zoom,

@@ -32,6 +32,7 @@ dependencies = [
 	"scipy >=1.8.0",
 	"omegaconf>=2.3.0",
 	"corner>=2.2.3",
+	"pycondor>=0.6.1",
 ]
 
 [project.optional-dependencies]
@@ -62,6 +63,7 @@ dev = [
 
 [project.scripts]
 lisa-noise-pipe = "lisa_noise.cli.lisa_noise_pipe:main"
+lisa-noise-verify = "lisa_noise.cli.verify:main"
 
 [project.urls]
 "Homepage" = "https://github.com/uk-lisa-gs/lisa-noise"
@@ -80,13 +82,7 @@ source = [
         "lisa_noise.unmodelled",
         "lisa_noise.io",
         "lisa_noise.sampler",
+        "lisa_noise.diagnostics",
 	"lisa_noise.cli"
 ]
 
-[[tool.uv.index]]
-name = "test-pypi"
-url = "https://test.pypi.org/simple"
-explicit = true
-
-[tool.uv.sources]
-mojito-processor = { index = "test-pypi" }

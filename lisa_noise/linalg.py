@@ -1,9 +1,7 @@
 from __future__ import annotations
 from typing import Any
 import numpy as np
-
-# Array-agnostic type alias
-Array = Any
+from lisa_noise.types import Array
 
 
 def _inverse_and_logdet_3x3(cov: Array, xp: Any = np) -> tuple[Array, Array]:

@@ -1178,6 +1178,7 @@ dependencies = [
     { name = "mojito-processor" },
     { name = "numpy" },
     { name = "omegaconf" },
+    { name = "pycondor" },
     { name = "scipy" },
 ]
 
@@ -1219,12 +1220,13 @@ requires-dist = [
     { name = "jax", marker = "extra == 'modelled'", specifier = ">=0.10.0" },
     { name = "matplotlib" },
     { name = "mojito" },
-    { name = "mojito-processor", index = "https://test.pypi.org/simple" },
+    { name = "mojito-processor" },
     { name = "myst-parser", marker = "extra == 'docs'" },
     { name = "numpy", specifier = ">=1.15.4" },
     { name = "omegaconf", specifier = ">=2.3.0" },
     { name = "pre-commit", marker = "extra == 'dev'" },
     { name = "pycbc", marker = "extra == 'extras'" },
+    { name = "pycondor", specifier = ">=0.6.1" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pytest-cov", marker = "extra == 'dev'" },
     { name = "ruff", marker = "extra == 'lint'" },
@@ -1482,17 +1484,17 @@ wheels = [
 
 [[package]]
 name = "mojito-processor"
-version = "0.4.2"
-source = { registry = "https://test.pypi.org/simple" }
+version = "0.6.2"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h5py" },
     { name = "mojito" },
     { name = "numpy" },
     { name = "scipy" },
 ]
-sdist = { url = "https://test-files.pythonhosted.org/packages/88/86/097cd8e3d0a30caaab861e553c9883513da23db58f15884c9b5329007990/mojito_processor-0.4.2.tar.gz", hash = "sha256:728676502d6ff7dea9dc75a33bd15a7f661a0d63ad2ca6217723520d222d7acb", size = 175098, upload-time = "2026-04-17T13:39:16.47Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/80/95/d48e3487463521322a0aa3fe93064602af5b11886c874bc44821700f407f/mojito_processor-0.6.2.tar.gz", hash = "sha256:173b1509ef323a82161228872f658ab4078d40bc6dbac9d89027cb9a2d8f0a41", size = 185431, upload-time = "2026-04-29T10:11:26.375Z" }
 wheels = [
-    { url = "https://test-files.pythonhosted.org/packages/63/bc/98f98657092c70bf06d7ef585200b64829440440d35a35721b82cb06e869/mojito_processor-0.4.2-py3-none-any.whl", hash = "sha256:d07f4288262ca34d5727623bade475d192bb63568e7ea3f777b284ee173ddaa6", size = 21768, upload-time = "2026-04-17T13:39:14.836Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/be/aae9426efbdd4fadc2a6baf9e00f5da9373d31d2451441d066d7fb15b4e7/mojito_processor-0.6.2-py3-none-any.whl", hash = "sha256:b52a5095c5be9ae693f48bdd148c39eeaee3e0eaed300ba2efae1bbae420be10", size = 22926, upload-time = "2026-04-29T10:11:24.867Z" },
 ]
 
 [[package]]
@@ -1871,6 +1873,18 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/ba/ba/f8a7de43ca577838f2793bf0f248075fd167562f40505be91755b741f8de/pycbc-2.10.0-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:ad0a1ab7cef877cf7495d2ef93d885b2c3167815f71e0c13dc997949dff525a2", size = 4635803, upload-time = "2025-10-26T15:31:56.018Z" },
     { url = "https://files.pythonhosted.org/packages/f1/aa/3430d8157b2b7e8fdea11d573e1e60af590932fd29842383847226a80b1d/pycbc-2.10.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:b2d9633d4db58b0c95d0d95f9cad066c148ede5d6bbb03c6dd42c66e13a6a359", size = 4576600, upload-time = "2025-10-26T15:31:57.378Z" },
     { url = "https://files.pythonhosted.org/packages/9c/41/4380a5e88c58406ee4b493d89b41f0d997fcc78815c990bdfd8fa5784219/pycbc-2.10.0-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9cefbabe5b9052c81b366e43e06d40480b420f7cb5417f574b95d79284dff9fa", size = 9343778, upload-time = "2025-10-26T15:31:59.214Z" },
+]
+
+[[package]]
+name = "pycondor"
+version = "0.6.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "click" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3d/77/e4945d60791eb3c3eb3f4e936022eef9d9ffed494f09d91a9cca5ad8cb20/pycondor-0.6.1.tar.gz", hash = "sha256:b5ae2fe28b1ea03801304c95dc944d61ca7f8745529c8346e639da745413c690", size = 29662, upload-time = "2026-03-02T13:09:12.334Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ce/35/d2c1c310ac7d84b9afabbb7b9d963507bb7321052c2a90067c30c200cc20/pycondor-0.6.1-py3-none-any.whl", hash = "sha256:78b742a2f6aebb4019bdc3b3ef9aae7402ae27bc0b0c87d2d926a2d0a68becc5", size = 36231, upload-time = "2026-03-02T13:09:11.141Z" },
 ]
 
 [[package]]

@@ -1,14 +1,10 @@
 from dataclasses import dataclass
 from typing import Callable
 
-import jax
-import jax.numpy as jnp
 import numpy as np
 import scipy.optimize
 
-jax.config.update("jax_enable_x64", True)
-
-Bounds = tuple[np.ndarray, np.ndarray]  # (lb, ub)
+from lisa_noise.types import Bounds
 
 
 @dataclass(frozen=True)
@@ -26,20 +22,39 @@ class MLEResult:
 
 
 def _jax_objective(log_likelihood_fn: Callable) -> Callable:
+    """Objective returning (value, gradient) via JAX autodiff.
+
+    Assumes log_likelihood_fn is already JAX JIT-compiled.
     """
-    JIT-compiled callable for scipy.minimize(jac=True).
-    Args
-    ----------
-    log_likelihood_fn: Callable
-        A function that takes a parameter vector and returns the log-likelihood.
-    """
-    vg = jax.jit(jax.value_and_grad(lambda p: -log_likelihood_fn(p)))
+    import jax
+    import jax.numpy as jnp
+
+    jax.config.update("jax_enable_x64", True)
+    vg = jax.value_and_grad(lambda p: -log_likelihood_fn(p))
 
     def objective(x: np.ndarray) -> tuple:
         v, g = vg(jnp.asarray(x, dtype=jnp.float64))
         return float(v), np.asarray(g, dtype=np.float64)
 
     return objective
+
+
+def _numpy_objective(log_likelihood_fn: Callable) -> Callable:
+    """Objective returning only the negative log-likelihood for scipy numerical grad."""
+
+    def objective(x: np.ndarray) -> float:
+        return float(-log_likelihood_fn(np.asarray(x, dtype=np.float64)))
+
+    return objective
+
+
+def _make_objective(
+    log_likelihood_fn: Callable, use_jax: bool
+) -> tuple[Callable, bool]:
+    """Return (objective_fn, provides_gradient)."""
+    if use_jax:
+        return _jax_objective(log_likelihood_fn), True
+    return _numpy_objective(log_likelihood_fn), False
 
 
 def find_mle(
@@ -50,7 +65,7 @@ def find_mle(
     maxiter: int = 2000,
     verbose: bool = False,
     x_ref: np.ndarray | None = None,
-    objective: Callable | None = None,
+    use_jax: bool = False,
 ) -> MLEResult:
     """Single-start MLE via L-BFGS-B. Good for warm-starting from a previous segment.
 
@@ -74,12 +89,15 @@ def find_mle(
     x_ref : np.ndarray or None
         Optional reference point. If the result is worse than logL(x_ref),
         the optimiser re-runs from x_ref.
+    use_jax : bool
+        If True, use JAX autodiff for exact gradients.
+        If False (default), let scipy estimate gradients numerically.
     Returns
     ----------
     MLEResult
     """
     lb, ub = bounds
-    objective = _jax_objective(log_likelihood_fn)
+    objective, provides_grad = _make_objective(log_likelihood_fn, use_jax)
     sci_bounds = scipy.optimize.Bounds(lb=lb, ub=ub)  # type: ignore[arg-type]
     opts = {"maxiter": maxiter, "gtol": tol, "iprint": 1 if verbose else -1}
 
@@ -87,7 +105,7 @@ def find_mle(
         scipy.optimize.minimize(
             objective,
             np.asarray(x0, dtype=np.float64),
-            jac=True,
+            jac=provides_grad or None,
             method="L-BFGS-B",
             bounds=sci_bounds,
             options=opts,
@@ -95,13 +113,14 @@ def find_mle(
     )
 
     if x_ref is not None:
-        ll_ref = float(log_likelihood_fn(jnp.asarray(x_ref, dtype=jnp.float64)))
+        x_ref_np = np.asarray(x_ref, dtype=np.float64)
+        ll_ref = float(log_likelihood_fn(x_ref_np))
         if r.log_likelihood < ll_ref:
             r = MLEResult._from_scipy(
                 scipy.optimize.minimize(
                     objective,
-                    np.asarray(x_ref, dtype=np.float64),
-                    jac=True,
+                    x_ref_np,
+                    jac=provides_grad or None,
                     method="L-BFGS-B",
                     bounds=sci_bounds,
                     options=opts,
@@ -123,6 +142,7 @@ def find_mle_zoom(
     tol: float = 1e-8,
     polish_tol: float = 1e-14,
     maxiter: int = 2000,
+    use_jax: bool = False,
 ) -> MLEResult:
     """Multi-round zooming MLE. Keeps top-K converged results per round as new centres,
     shrinks windows by zoom_factor, then fine tunes the global best at tight tolerance.
@@ -148,13 +168,16 @@ def find_mle_zoom(
         Tolerance for convergence in the final polishing phase.
     maxiter: int
         Maximum number of iterations for the optimiser in both the zoom rounds and polishing phase.
+    use_jax : bool
+        If True, use JAX autodiff for exact gradients.
+        If False (default), let scipy estimate gradients numerically.
     Returns
     ----------
     MLEResult"""
     if rng is None:
         rng = np.random.default_rng()
     lb, ub = bounds
-    objective = _jax_objective(log_likelihood_fn)
+    objective, provides_grad = _make_objective(log_likelihood_fn, use_jax)
     sci_bounds_full = scipy.optimize.Bounds(lb=lb, ub=ub)
     opts = {"maxiter": maxiter, "gtol": tol}
 
@@ -172,7 +195,7 @@ def find_mle_zoom(
                     scipy.optimize.minimize(
                         objective,
                         x0.astype(np.float64),
-                        jac=True,
+                        jac=provides_grad or None,
                         method="L-BFGS-B",
                         bounds=sci_bounds,
                         options=opts,
@@ -197,7 +220,7 @@ def find_mle_zoom(
         scipy.optimize.minimize(
             objective,
             best.x,
-            jac=True,
+            jac=provides_grad or None,
             method="L-BFGS-B",
             bounds=sci_bounds_full,
             options={"maxiter": maxiter, "gtol": polish_tol},

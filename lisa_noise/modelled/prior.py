@@ -1,19 +1,5 @@
-"""
-Parameter-space definitions for TMA and OMS spline knots.
-
-Provides two parallel interfaces over the same knot dict:
-
-- :func:`build_bounds` — ``(lb, ub)`` arrays for L-BFGS-B / MLE
-- :func:`build_priors` — ``eryn.ProbDistContainer`` for MCMC sampling
-
-Both apply the same frequency-dependent prior width logic: TMA knots dominate
-below the crossover frequency (wider prior there), OMS above it.
-"""
-
 import numpy as np
-from eryn.prior import ProbDistContainer, uniform_dist
-
-Bounds = tuple[np.ndarray, np.ndarray]  # (lb, ub)
+from lisa_noise.types import Bounds
 
 
 def build_bounds(
@@ -60,6 +46,9 @@ def build_priors(
 ):
     """WILL NEED REFACTOR LATER TO WORK WITH GENERIC SAMPLER
 
+    .. note::
+        Requires the ``eryn`` package.
+
     Build frequency-dependent uniform priors for the fitted spline knots.
 
     Below the crossover frequency TMA noise dominates, so TMA knots get the
@@ -88,6 +77,7 @@ def build_priors(
     """
     priors_dict = {}
     param_idx = 0
+    from eryn.prior import ProbDistContainer, uniform_dist
 
     tma = knots["tma"]
     for knot_f, log_val, is_ghost in zip(
