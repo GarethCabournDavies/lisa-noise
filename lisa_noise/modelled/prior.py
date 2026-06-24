@@ -1,15 +1,3 @@
-"""
-Parameter-space definitions for TMA and OMS spline knots.
-
-Provides two parallel interfaces over the same knot dict:
-
-- :func:`build_bounds` — ``(lb, ub)`` arrays for L-BFGS-B / MLE
-- :func:`build_priors` — ``eryn.ProbDistContainer`` for MCMC sampling
-
-Both apply the same frequency-dependent prior width logic: TMA knots dominate
-below the crossover frequency (wider prior there), OMS above it.
-"""
-
 import numpy as np
 from lisa_noise.types import Bounds
 

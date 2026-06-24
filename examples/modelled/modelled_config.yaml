@@ -12,7 +12,7 @@ prior:
 
 # ── MCMC sampler (eryn EnsembleSampler) ───────────────────────────────────────                                                                                             
 inference:
-  method: "mle"  # "sampler" or "mle"                                                                                                                                        
+  method: "mle"  # "eryn" or "mle"                                                                                                                                        
 
 condor:
   request_memory: "4 GB"

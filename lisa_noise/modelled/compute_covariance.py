@@ -1,18 +1,4 @@
 # Licensed under an apache style license -- see LICENSE.md
-
-"""
-TDI-2 XYZ noise covariance model.
-
-``TDI2NoiseModel`` precomputes all geometry (mixing matrix, phase factors,
-outer products) once at init so that ``__call__(params)`` reduces to two
-elementwise broadcasts:
-
-    C[f] = S_tma_frac[f] * _tma_kernel[f] + S_oms_frac[f] * _oms_kernel[f]
-
-where both kernels are frozen (Nf, 3, 3) complex arrays that do not change
-during MCMC.
-"""
-
 from __future__ import annotations
 
 import math

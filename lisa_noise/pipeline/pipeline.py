@@ -8,8 +8,7 @@ from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
 from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.modelled.prior import build_bounds
-from lisa_noise.inference import Inference
-from lisa_noise.inference.dataclasses import InferenceData
+from lisa_noise.inference import Inference, InferenceData
 from lisa_noise.io.write import write_inference_result
 from lisa_noise.config import load_config
 from lisa_noise.pipeline.dataclasses import SegmentData, SetupData, PipelineResult

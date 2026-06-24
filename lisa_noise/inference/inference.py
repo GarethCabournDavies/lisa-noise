@@ -1,7 +1,37 @@
 from __future__ import annotations
 from typing import Any
 import numpy as np
-from lisa_noise.inference.dataclasses import InferenceData
+from dataclasses import dataclass, field
+
+@dataclass
+class InferenceData:
+    """Internal inference outputs returned by the inference backend.
+
+    This is an internal type used within the inference package.
+    The pipeline assembles a :class:`~lisa_noise.pipeline.dataclasses.PipelineResult`
+    from this alongside setup metadata before writing to disk.
+
+    Parameters
+    ----------
+    method
+        Inference method used: ``"mle"`` or ``"sampler"``.
+    MLE
+        Best-fit parameter dict mapping name to value. For the sampler this is
+        the highest-likelihood (MAP) sample.
+    samples
+        Raw posterior samples, ``(n_samples, ndim)``. ``None`` for MLE runs.
+        Columns are ordered to match :attr:`param_names`.
+    param_names
+        Ordered parameter names labelling the MLE keys and sample columns.
+    diagnostics
+        Optional convergence / run diagnostics (e.g. ``converged``, ``nit``).
+    """
+
+    method: str
+    MLE: dict[str, float] = field(default_factory=dict)
+    samples: np.ndarray | None = None
+    param_names: list[str] | None = None
+    diagnostics: dict[str, Any] | None = None
 
 
 class Inference:
@@ -28,7 +58,7 @@ class Inference:
         """Run inference for the configured method."""
         if self.method == "mle":
             return self._run_mle(log_likelihood, bounds, param_names)
-        if self.method == "sampler":
+        if self.method in ["eryn", "sampler", "mcmc"]:
             return self._run_sampler(log_likelihood, bounds, param_names)
         raise ValueError(
             f"Unknown inference method {self.method!r}. Supported: 'mle', 'sampler'."
@@ -51,7 +81,8 @@ class Inference:
         )
         return InferenceData(
             method="mle",
-            MLE=_params_to_dict(np.asarray(result.x), param_names),
+            MLE=_params_to_dict(result.x, param_names),
+            param_names=param_names,
             diagnostics={
                 "converged": bool(result.converged),
                 "nit": int(result.nit),
@@ -65,16 +96,28 @@ class Inference:
         bounds: tuple[np.ndarray, np.ndarray],
         param_names: list[str] | None,
     ) -> InferenceData:
-        """Run sampler backend and return ``InferenceData``.
+        """Run the eryn sampler backend and return ``InferenceData``.
 
         The sampler module is intentionally behind one adapter entry point.
         """
-        raise NotImplementedError("Sampler backend not yet implemented.")
+        from lisa_noise.inference.sampler import run_sampler
+
+        result = run_sampler(log_likelihood, bounds, **self.options)
+        return InferenceData(
+            method="eryn",
+            MLE=_params_to_dict(result.mle, param_names),
+            samples=result.samples,
+            param_names=param_names,
+            diagnostics={
+                "log_likelihood": result.log_likelihood,
+                "acceptance_fraction": result.acceptance_fraction,
+                "n_steps": result.n_steps,
+            },
+        )
 
 
-def _params_to_dict(params: np.ndarray, names: list[str] | None) -> dict[str, float]:
-    """Convert parameter vector to a named dict."""
+def _params_to_dict(params: np.ndarray, names: list[str]) -> dict[str, float]:
+    """Map each parameter value to its name.
+    """
     params = np.asarray(params, dtype=float).ravel()
-    if not names:
-        names = [f"param_{idx}" for idx in range(params.size)]
-    return {name: float(params[idx]) for idx, name in enumerate(names)}
+    return {name: float(value) for name, value in zip(names, params, strict=True)}
