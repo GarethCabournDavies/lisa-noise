@@ -21,6 +21,7 @@ def _run_segment(config_path: str, segment_idx: int) -> None:
 def cmd_submit(args: argparse.Namespace) -> None:
     """Build DAG and submit files, then optionally submit to the scheduler."""
     config = load_config(args.config)
+    validate_config(config)
 
     n_segments = int(config["general"]["n_segments"])
     print(f"Found {n_segments} segments.")
