@@ -3,7 +3,10 @@ from dataclasses import dataclass
 import numpy as np
 
 from lisa_noise.io.read import read_inference_result
-from lisa_noise.modelled.compute_covariance import covariance_from_result
+from lisa_noise.modelled.compute_covariance import (
+    covariance_from_result,
+    model_from_result,
+)
 
 
 @dataclass
@@ -12,7 +15,13 @@ class SegmentVerification:
 
     Every array is indexed by science-band frequency bin. The ``*_xyz`` /
     ``*_aet`` pairs each give the three diagonal channels (X,Y,Z or A,E,T) of
-    the periodogram, the best-fit model PSD, and the L1 noise estimate.
+    the periodogram, the best-fit (MAP) model PSD, and the L1 noise estimate.
+
+    When the result carries posterior samples (sampler runs), ``band_xyz`` /
+    ``band_aet`` hold the lower and upper credible bounds of the model PSD,
+    shape ``(Nf, 3, 2)`` with ``[..., 0]`` the lower and ``[..., 1]`` the upper
+    edge; both are ``None`` for point-estimate (MLE) results. ``credible_level``
+    records the enclosed posterior mass (e.g. ``0.95``).
     """
 
     segment_idx: int
@@ -24,6 +33,9 @@ class SegmentVerification:
     model_aet: np.ndarray  # (Nf, 3)
     l1_xyz: np.ndarray  # (Nf, 3)
     l1_aet: np.ndarray  # (Nf, 3)
+    band_xyz: np.ndarray | None = None  # (Nf, 3, 2)
+    band_aet: np.ndarray | None = None  # (Nf, 3, 2)
+    credible_level: float | None = None
 
 
 def _diag(cov: np.ndarray) -> np.ndarray:
@@ -42,7 +54,49 @@ def _interp_l1(
     return out
 
 
-def verify_segment(result_file: str, data_file: str) -> SegmentVerification:
+def _posterior_band(
+    result,
+    freq_sci: np.ndarray,
+    U_AET: np.ndarray,
+    credible_level: float,
+    max_samples: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Credible bands of the diagonal model PSD from posterior samples.
+
+    Evaluates the model covariance for (a random subset of) the posterior
+    samples and takes per-bin, per-channel percentiles. Returns ``(band_xyz,
+    band_aet)``, each ``(Nf, 3, 2)`` with the lower/upper edge of the central
+    ``credible_level`` interval.
+    """
+    samples = np.asarray(result.samples)
+    if samples.shape[0] > max_samples:
+        # Even thinning keeps the draws representative without per-call RNG state.
+        idx = np.linspace(0, samples.shape[0] - 1, max_samples).round().astype(int)
+        samples = samples[idx]
+
+    # One model build, reused across every sampled parameter vector.
+    model = model_from_result(result, freq_sci)
+    diag_xyz = np.empty((samples.shape[0], len(freq_sci), 3))
+    diag_aet = np.empty_like(diag_xyz)
+    for k, params in enumerate(samples):
+        C = np.asarray(model(freq_sci, params))
+        diag_xyz[k] = _diag(C)
+        diag_aet[k] = _diag(U_AET @ C @ U_AET.T)
+
+    lo = 100.0 * (1.0 - credible_level) / 2.0
+    pct = np.percentile(diag_xyz, [lo, 100.0 - lo], axis=0)  # (2, Nf, 3)
+    band_xyz = np.moveaxis(pct, 0, -1)  # (Nf, 3, 2)
+    pct = np.percentile(diag_aet, [lo, 100.0 - lo], axis=0)
+    band_aet = np.moveaxis(pct, 0, -1)
+    return band_xyz, band_aet
+
+
+def verify_segment(
+    result_file: str,
+    data_file: str,
+    credible_level: float = 0.95,
+    max_band_samples: int = 400,
+) -> SegmentVerification:
     """Build the comparison curves for one segment.
 
     Parameters
@@ -53,6 +107,12 @@ def verify_segment(result_file: str, data_file: str) -> SegmentVerification:
     data_file
         The processed segment data HDF5 (MojitoProcessor output) the result was
         fit to.
+    credible_level
+        Posterior mass enclosed by the credible band when the result carries
+        samples (default ``0.95``). Ignored for point-estimate results.
+    max_band_samples
+        Cap on the number of posterior draws evaluated for the band; the chain
+        is thinned uniformly above this to bound runtime.
     """
     from MojitoProcessor.io.read import load_processed
 
@@ -85,9 +145,17 @@ def verify_segment(result_file: str, data_file: str) -> SegmentVerification:
     periodogram_xyz = np.abs(data_xyz) ** 2 * psd_fac
     periodogram_aet = np.abs(data_xyz @ U_AET.T) ** 2 * psd_fac
 
-    # Best-fit model covariance (rebuilds knots + LTT geometry internally).
+    # Best-fit (MAP) model covariance (rebuilds knots + LTT geometry internally).
     C_mle = np.asarray(covariance_from_result(result, freq_sci))
     C_aet = U_AET @ C_mle @ U_AET.T
+
+    # Posterior credible band, when the result carries samples (sampler runs).
+    band_xyz = band_aet = level = None
+    if result.samples is not None and len(result.samples) > 1:
+        band_xyz, band_aet = _posterior_band(
+            result, freq_sci, U_AET, credible_level, max_band_samples
+        )
+        level = credible_level
 
     # L1 noise estimates: nearest stored day, interpolated onto the science band.
     ne = metadata["noise_estimates"]
@@ -109,6 +177,9 @@ def verify_segment(result_file: str, data_file: str) -> SegmentVerification:
         model_aet=_diag(C_aet),
         l1_xyz=_diag(l1_xyz),
         l1_aet=_diag(l1_aet),
+        band_xyz=band_xyz,
+        band_aet=band_aet,
+        credible_level=level,
     )
 
 
@@ -122,11 +193,13 @@ def plot_verification(v: SegmentVerification):
         fontsize=13,
     )
 
+    has_band = v.band_xyz is not None
+    model_label = "Model (MAP)" if has_band else "Model"
     columns = [
-        ("XYZ", v.periodogram_xyz, v.model_xyz, v.l1_xyz),
-        ("AET", v.periodogram_aet, v.model_aet, v.l1_aet),
+        ("XYZ", v.periodogram_xyz, v.model_xyz, v.l1_xyz, v.band_xyz),
+        ("AET", v.periodogram_aet, v.model_aet, v.l1_aet, v.band_aet),
     ]
-    for col, (name, pgram, model, l1) in enumerate(columns):
+    for col, (name, pgram, model, l1, band) in enumerate(columns):
         for row in range(3):
             ax = axes[row, col]
             ax.loglog(
@@ -137,7 +210,18 @@ def plot_verification(v: SegmentVerification):
                 alpha=0.8,
                 label="Periodogram",
             )
-            ax.loglog(v.freq, model[:, row], color="C0", lw=1.8, label="Model")
+            if band is not None:
+                pct = int(round(100 * v.credible_level))
+                ax.fill_between(
+                    v.freq,
+                    band[:, row, 0],
+                    band[:, row, 1],
+                    color="C0",
+                    alpha=0.25,
+                    lw=0,
+                    label=f"{pct}% credible",
+                )
+            ax.loglog(v.freq, model[:, row], color="C0", lw=1.8, label=model_label)
             ax.loglog(
                 v.freq,
                 l1[:, row],

@@ -230,6 +230,57 @@ class TDI2NoiseModel:
         )
 
 
+def model_from_result(
+    result: PipelineResult, frequency: np.ndarray
+) -> TDI2NoiseModel:
+    """Rebuild the :class:`TDI2NoiseModel` from a stored modelled result.
+
+    Reconstructs the spline knots (ghost values from the stored knot values) and
+    the LTT geometry. The returned model can be evaluated on any parameter vector
+    ordered as ``result.param_names`` — call it once for the best-fit ``mle`` or
+    repeatedly across posterior samples without rebuilding the (expensive) mixing
+    geometry each time.
+
+    Parameters
+    ----------
+    result : PipelineResult
+        A ``modelled`` result read back from disk.
+    frequency : (Nf,) ndarray
+        Frequency grid in Hz.
+
+    Returns
+    -------
+    TDI2NoiseModel
+        Model bound to ``frequency``; evaluate with ``model(frequency, params)``.
+    """
+    frequency = np.asarray(frequency)
+    knot_data = result.extras["knots"]
+    knots = {
+        "tma": {
+            "freq": np.asarray(knot_data["tma_freq"]),
+            "log10_value": np.asarray(knot_data["tma_log10_value"]),
+            "ghost_mask": np.asarray(knot_data["tma_ghost_mask"]).astype(bool),
+        },
+        "oms": {
+            "freq": np.asarray(knot_data["oms_freq"]),
+            "log10_value": np.asarray(knot_data["oms_log10_value"]),
+            "ghost_mask": np.asarray(knot_data["oms_ghost_mask"]).astype(bool),
+        },
+    }
+
+    # Wrap the stored (constant-in-time) LTT scalars in a minimal metadata dict.
+    # _interpolate_ltts needs >= 2 points; duplicating the value at two bracketing
+    # times gives a constant interpolant returning the stored scalar at t0.
+    t0 = float(result.geometry["t0"])
+    ltts = np.asarray(result.geometry["ltts"])
+    data = {
+        "ltt_times": np.array([t0 - 1.0, t0 + 1.0]),
+        "ltts": {k: np.array([v, v]) for k, v in zip(_LTT_KEYS, ltts)},
+    }
+
+    return TDI2NoiseModel(frequency, data, knots, t0=t0)
+
+
 def covariance_from_result(result: PipelineResult, frequency: np.ndarray) -> np.ndarray:
     """Rebuild the TDI-2 XYZ covariance from a stored modelled result.
 
@@ -250,32 +301,7 @@ def covariance_from_result(result: PipelineResult, frequency: np.ndarray) -> np.
         XYZ noise covariance at the best-fit parameters.
     """
     frequency = np.asarray(frequency)
-    knot_data = result.extras["knots"]
-    knots = {
-        "tma": {
-            "freq": np.asarray(knot_data["tma_freq"]),
-            "log10_value": np.asarray(knot_data["tma_log10_value"]),
-            "ghost_mask": np.asarray(knot_data["tma_ghost_mask"]).astype(bool),
-        },
-        "oms": {
-            "freq": np.asarray(knot_data["oms_freq"]),
-            "log10_value": np.asarray(knot_data["oms_log10_value"]),
-            "ghost_mask": np.asarray(knot_data["oms_ghost_mask"]).astype(bool),
-        },
-    }
-
+    model = model_from_result(result, frequency)
     # Free-knot values come from the fit, ordered as in param_names (tma then oms).
     params = np.array([result.mle[name] for name in result.param_names])
-
-    # Wrap the stored (constant-in-time) LTT scalars in a minimal metadata dict.
-    # _interpolate_ltts needs >= 2 points; duplicating the value at two bracketing
-    # times gives a constant interpolant returning the stored scalar at t0.
-    t0 = float(result.geometry["t0"])
-    ltts = np.asarray(result.geometry["ltts"])
-    data = {
-        "ltt_times": np.array([t0 - 1.0, t0 + 1.0]),
-        "ltts": {k: np.array([v, v]) for k, v in zip(_LTT_KEYS, ltts)},
-    }
-
-    model = TDI2NoiseModel(frequency, data, knots, t0=t0)
     return model(frequency, params)
