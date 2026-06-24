@@ -14,9 +14,8 @@ def _run_segment(config_path: str, segment_idx: int) -> None:
     config = load_config(config_path)
     validate_config(config)
     pipe = Pipeline.from_config(config_path, segment_idx=segment_idx)
-    pipe.initialise()
-    pipe.run()
-    pipe.save()
+    result = pipe.execute()
+    pipe.save(result)
 
 
 def cmd_submit(args: argparse.Namespace) -> None:

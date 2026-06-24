@@ -1,7 +1,8 @@
 # Licensed under an apache style license -- see LICENSE.md
 from __future__ import annotations
+from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 import numpy as np
 from lisa_noise.likelihood.likelihood import log_likelihood
 from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
@@ -16,8 +17,75 @@ from lisa_noise.pipeline.dataclasses import SegmentData, SetupData, PipelineResu
 _PIPELINE_TYPES: dict[str, type[Pipeline]] = {}
 
 
+# ── Stage helpers (pure functions; inputs in, outputs out) ────────────────────
+
+
+def _resolve_backend(config: dict) -> Any:
+    """Return the array backend module (numpy or jax.numpy) for this run."""
+    if not config["general"].get("use_jax", False):
+        return np
+    import jax
+    import jax.numpy as jnp
+
+    jax.config.update("jax_enable_x64", True)
+    return jnp
+
+
+def _to_backend(
+    segment: SegmentData, setup: SetupData, xp: Any
+) -> tuple[SegmentData, SetupData]:
+    """Return copies of the inputs with arrays converted to ``xp``.
+
+    A no-op for the numpy backend. Returns new dataclasses rather than mutating
+    in place, so the caller's data flow stays explicit.
+    """
+    if xp is np:
+        return segment, setup
+    segment = replace(
+        segment,
+        freq=xp.asarray(segment.freq),
+        data_xyz=xp.asarray(segment.data_xyz),
+    )
+    if setup.mask is not None:
+        setup = replace(setup, mask=xp.asarray(setup.mask))
+    return segment, setup
+
+
+def _build_likelihood(
+    config: dict, segment: SegmentData, setup: SetupData, xp: Any
+) -> Callable[[Any], Any]:
+    """Build a params-only log-likelihood closure and JIT it when configured."""
+
+    def like_fn(parameters: Any) -> Any:
+        return log_likelihood(
+            parameters,
+            segment.freq,
+            segment.data_xyz,
+            setup.model_callable,
+            segment.n_samples,
+            segment.delta_t,
+            mask=setup.mask,
+            xp=xp,
+        )
+
+    if config["general"].get("use_jax", False):
+        import jax
+
+        like_fn = jax.jit(like_fn)
+    return like_fn
+
+
+# ── Pipeline ──────────────────────────────────────────────────────────────────
+
+
 class Pipeline:
-    """Base for single-segment noise pipelines."""
+    """Base for single-segment noise pipelines.
+
+    Subclasses implement :meth:`setup_model`; the orchestration in
+    :meth:`execute` is shared. The only stored state is the two inputs
+    (``config`` and ``segment_idx``) — every intermediate result flows through
+    return values, so the stages cannot be run out of order.
+    """
 
     def __init__(self, config: dict, segment_idx: int) -> None:
         self.config = config
@@ -34,117 +102,95 @@ class Pipeline:
             )
         return _PIPELINE_TYPES[model_type](config, segment_idx)
 
-    def _science_band(self) -> tuple[float, float]:
-        """Extract science band from config for this pipeline's model."""
-        cfg = self.config[self.config["general"]["model"]]["science_band"]
-        return float(cfg["f_min"]), float(cfg["f_max"])
+    # ---- subclass hook -------------------------------------------------------
 
-    def _load_data(self) -> None:
-        """Load and process the data file into a SegmentData."""
-        from lisa_noise.io.read import load_segment
-
-        self._segment: SegmentData = load_segment(
-            self.config["general"]["input_file"],
-            self.segment_idx,
-            self._science_band(),
-        )
-
-    def _apply_jax(self) -> None:
-        """Convert arrays to the configured backend."""
-        if self._xp is np:
-            return
-        self._segment.freq = self._xp.asarray(self._segment.freq)
-        self._segment.data_xyz = self._xp.asarray(self._segment.data_xyz)
-        if self._setup.mask is not None:
-            self._setup.mask = self._xp.asarray(self._setup.mask)
-
-    def setup_model(self) -> SetupData:
-        """Build the noise model, priors, and mask — return SetupData."""
+    def setup_model(self, segment: SegmentData, xp: Any) -> SetupData:
+        """Build the noise model, priors, and mask for this segment."""
         raise NotImplementedError
 
-    def _setup_likelihood(self) -> None:
-        """Build a params-only log-likelihood and JIT it when configured."""
-        xp_arg = self._xp
-        seg = self._segment
-        setup = self._setup
+    # ---- shared orchestration ------------------------------------------------
 
-        def like_fn(parameters: Any) -> Any:
-            return log_likelihood(
-                parameters,
-                seg.freq,
-                seg.data_xyz,
-                setup.model_callable,
-                seg.n_samples,
-                seg.delta_t,
-                mask=setup.mask,
-                xp=xp_arg,
-            )
+    def execute(self) -> PipelineResult:
+        """Run the full segment pipeline and return the assembled result.
 
-        if self.config["general"].get("use_jax", False):
-            import jax
+        Data flows through locals: backend → segment → setup → likelihood →
+        inference → result. No hidden attributes, no required call order.
+        """
+        xp = _resolve_backend(self.config)
+        segment = self._load_data()
+        setup = self.setup_model(segment, xp)
+        segment, setup = _to_backend(segment, setup, xp)
+        log_likelihood = _build_likelihood(self.config, segment, setup, xp)
+        inference_result = self._run_inference(log_likelihood, setup)
+        return self._assemble_result(setup, inference_result)
 
-            like_fn = jax.jit(like_fn)
-        self._log_likelihood = like_fn
-
-    def initialise(self) -> None:
-        """Load data, build model, and prepare for inference."""
-        self._load_data()
-        self._xp = np
-        if self.config["general"].get("use_jax", False):
-            import jax.numpy as jnp
-            import jax
-
-            jax.config.update("jax_enable_x64", True)
-            self._xp = jnp
-
-        self._setup = self.setup_model()
-        self._apply_jax()
-        self._setup_likelihood()
-        method = self.config["inference"]["method"]
-        options = self.config["inference"].get(method, {})
-        self._inference = Inference(
-            method=method,
-            options=options,
-            use_jax=self.config["general"].get("use_jax", False),
-        )
-
-    def run(self) -> InferenceData:
-        """Run the configured inference backend."""
-        print(
-            f"[segment {self.segment_idx}] Running inference ({self._inference.method})"
-        )
-        self._inference_result: InferenceData = self._inference.run(
-            log_likelihood=self._log_likelihood,
-            bounds=self._setup.bounds,
-            param_names=self._setup.param_names,
-        )
-        print(f"[segment {self.segment_idx}] Inference complete")
-        return self._inference_result
-
-    def save(self) -> None:
-        """Assemble a PipelineResult and write it to disk."""
+    def save(self, result: PipelineResult) -> Path:
+        """Write an assembled :class:`PipelineResult` to disk and return its path."""
         output_file = (
             Path(self.config["general"]["output_directory"])
             / f"segment_{self.segment_idx}.h5"
         )
         output_file.parent.mkdir(parents=True, exist_ok=True)
-        result = PipelineResult(
-            schema_version="1",
-            model_name=self._setup.model_name,
-            segment_idx=self.segment_idx,
-            method=self._inference_result.method,
-            science_band=list(self._setup.science_band),
-            param_names=self._setup.param_names,
-            mle=self._inference_result.MLE,
-            diagnostics=self._inference_result.diagnostics,
-            samples=self._inference_result.samples,
-            geometry={
-                "t0": float(self._setup.t0),
-                "ltts": np.asarray(self._setup.ltts),
-            },
-            extras=self._setup.output_extras,
-        )
         write_inference_result(str(output_file), result)
+        return output_file
+
+    # ---- internal stages -----------------------------------------------------
+
+    def _science_band(self) -> tuple[float, float]:
+        """Extract science band from config for this pipeline's model."""
+        cfg = self.config[self.config["general"]["model"]]["science_band"]
+        return float(cfg["f_min"]), float(cfg["f_max"])
+
+    def _load_data(self) -> SegmentData:
+        """Load and process the data file into a SegmentData."""
+        from lisa_noise.io.read import load_segment
+
+        return load_segment(
+            self.config["general"]["input_file"],
+            self.segment_idx,
+            self._science_band(),
+        )
+
+    def _run_inference(
+        self, log_likelihood: Callable[[Any], Any], setup: SetupData
+    ) -> InferenceData:
+        """Construct the inference backend and run it for this segment."""
+        method = self.config["inference"]["method"]
+        options = self.config["inference"].get(method, {})
+        inference = Inference(
+            method=method,
+            options=options,
+            use_jax=self.config["general"].get("use_jax", False),
+        )
+        print(f"[segment {self.segment_idx}] Running inference ({method})")
+        result = inference.run(
+            log_likelihood=log_likelihood,
+            bounds=setup.bounds,
+            param_names=setup.param_names,
+        )
+        print(f"[segment {self.segment_idx}] Inference complete")
+        return result
+
+    def _assemble_result(
+        self, setup: SetupData, inference_result: InferenceData
+    ) -> PipelineResult:
+        """Combine setup metadata and inference outputs into a PipelineResult."""
+        return PipelineResult(
+            schema_version="1",
+            model_name=setup.model_name,
+            segment_idx=self.segment_idx,
+            method=inference_result.method,
+            science_band=list(setup.science_band),
+            param_names=setup.param_names,
+            mle=inference_result.MLE,
+            diagnostics=inference_result.diagnostics,
+            samples=inference_result.samples,
+            geometry={
+                "t0": float(setup.t0),
+                "ltts": np.asarray(setup.ltts),
+            },
+            extras=setup.output_extras,
+        )
 
 
 class ModelledPipeline(Pipeline):
@@ -155,7 +201,7 @@ class ModelledPipeline(Pipeline):
     log-likelihood.
     """
 
-    def setup_model(self) -> SetupData:
+    def setup_model(self, segment: SegmentData, xp: Any) -> SetupData:
         """Build spline knots, TDI noise model, priors, and mask."""
         model_cfg = self.config["modelled"]
         science_band = self._science_band()
@@ -163,17 +209,17 @@ class ModelledPipeline(Pipeline):
         knots_cfg = model_cfg.get("knots", {})
         mask_cfg = model_cfg.get("mask", {})
         knots = build_knots(
-            self._segment.freq,
+            segment.freq,
             science_band=science_band,
             instru_cfg=model_cfg.get("instrument"),
             n_oms_knots=int(knots_cfg.get("n_oms_knots", 8)),
         )
         model = TDI2NoiseModel(
-            self._segment.freq,
-            self._segment.ltts,
+            segment.freq,
+            segment.ltts,
             knots,
-            t0=self._segment.t0,
-            xp=self._xp,
+            t0=segment.t0,
+            xp=xp,
         )
 
         prior_width = float(self.config["prior"]["width_dex"])
@@ -183,9 +229,9 @@ class ModelledPipeline(Pipeline):
             prior_width_subdominant=prior_width,
         )
 
-        C_init = model(self._segment.freq, x0)
+        C_init = model(segment.freq, x0)
         mask = build_likelihood_mask(
-            self._segment.freq,
+            segment.freq,
             C_init,
             n_buffer=int(mask_cfg.get("n_buffer", 100)),
             min_null_depth=float(mask_cfg.get("min_null_depth", 1e2)),
@@ -209,7 +255,7 @@ class ModelledPipeline(Pipeline):
             bounds=bounds,
             param_names=param_names,
             mask=mask,
-            t0=float(self._segment.t0),
+            t0=float(segment.t0),
             ltts=np.asarray(model.ltts),
             output_extras={
                 "knots": {
@@ -233,7 +279,7 @@ class UnmodelledPipeline(Pipeline):
     Not yet implemented.
     """
 
-    def setup_model(self) -> SetupData:
+    def setup_model(self, segment: SegmentData, xp: Any) -> SetupData:
         raise NotImplementedError("UnmodelledPipeline is not yet implemented.")
 
 

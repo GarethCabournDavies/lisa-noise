@@ -302,7 +302,7 @@ class TestCmdSubmit:
 
 
 class TestCmdRun:
-    def test_calls_initialise_run_save(self, cfg_path):
+    def test_calls_execute_then_save(self, cfg_path):
         from lisa_noise.cli.lisa_noise_pipe import cmd_run
 
         mock_pipe = MagicMock()
@@ -313,9 +313,8 @@ class TestCmdRun:
             args = argparse.Namespace(config=cfg_path, segment=1)
             cmd_run(args)
 
-        mock_pipe.initialise.assert_called_once()
-        mock_pipe.run.assert_called_once()
-        mock_pipe.save.assert_called_once()
+        mock_pipe.execute.assert_called_once()
+        mock_pipe.save.assert_called_once_with(mock_pipe.execute.return_value)
 
     def test_passes_segment_idx_to_from_config(self, cfg_path):
         from lisa_noise.cli.lisa_noise_pipe import cmd_run
@@ -346,6 +345,5 @@ class TestCmdRun:
         assert mock_from_config.call_args_list[1].kwargs == {"segment_idx": 1}
         assert mock_from_config.call_args_list[2].kwargs == {"segment_idx": 2}
         for pipe in pipes:
-            pipe.initialise.assert_called_once()
-            pipe.run.assert_called_once()
-            pipe.save.assert_called_once()
+            pipe.execute.assert_called_once()
+            pipe.save.assert_called_once_with(pipe.execute.return_value)
