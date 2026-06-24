@@ -15,9 +15,9 @@ class InferenceData:
     Parameters
     ----------
     method
-        Inference method used: ``"mle"`` or ``"sampler"``.
+        Inference method used: ``"mle"`` or ``"mcmc"``.
     MLE
-        Best-fit parameter dict mapping name to value. For the sampler this is
+        Best-fit parameter dict mapping name to value. For ``mcmc`` this is
         the highest-likelihood (MAP) sample.
     samples
         Raw posterior samples, ``(n_samples, ndim)``. ``None`` for MLE runs.
@@ -36,8 +36,13 @@ class InferenceData:
 
 
 class Inference:
-    """
-    The class selects the configured method (MLE or sampler)
+    """Select and run the configured inference method.
+
+    Two methods are supported: ``"mle"`` (multi-start zoom optimisation) and
+    ``"mcmc"`` (the eryn parallel-tempered ensemble sampler, the only sampler
+    backend). ``options`` are passed straight through to the chosen backend, so
+    its keys must match that backend's parameters — with one convenience: a
+    ``seed`` option is converted to the ``rng`` both backends accept.
     """
 
     def __init__(
@@ -59,11 +64,21 @@ class Inference:
         """Run inference for the configured method."""
         if self.method == "mle":
             return self._run_mle(log_likelihood, bounds, param_names)
-        if self.method in ["eryn", "sampler", "mcmc"]:
+        if self.method == "mcmc":
             return self._run_sampler(log_likelihood, bounds, param_names)
         raise ValueError(
-            f"Unknown inference method {self.method!r}. Supported: 'mle', 'sampler'."
+            f"Unknown inference method {self.method!r}. Supported: 'mle', 'mcmc'."
         )
+
+    def _resolved_options(self) -> dict[str, Any]:
+        """Return ``options`` with a ``seed`` (if any) turned into an ``rng``.
+
+        Both backends take an ``rng``; config naturally carries a ``seed`` int.
+        """
+        opts = dict(self.options)
+        if "seed" in opts:
+            opts["rng"] = np.random.default_rng(opts.pop("seed"))
+        return opts
 
     def _run_mle(
         self,
@@ -78,7 +93,7 @@ class Inference:
             log_likelihood,
             bounds,
             use_jax=self.use_jax,
-            **self.options,
+            **self._resolved_options(),
         )
         return InferenceData(
             method="mle",
@@ -103,9 +118,9 @@ class Inference:
         """
         from lisa_noise.inference.sampler import run_sampler
 
-        result = run_sampler(log_likelihood, bounds, **self.options)
+        result = run_sampler(log_likelihood, bounds, **self._resolved_options())
         return InferenceData(
-            method="eryn",
+            method="mcmc",
             MLE=_params_to_dict(result.mle, param_names),
             samples=result.samples,
             param_names=param_names,

@@ -12,14 +12,22 @@ prior:
   width_dex: 20.0   # full width of the uniform prior on each knot in log10 units
 
 # ── Inference ─────────────────────────────────────────────────────────────────
+# Each method has an options block named after it; the keys are passed straight
+# to the backend, so they match its parameters (plus a convenience `seed`).
 inference:
-  method: "mle"  # "mle" or "sampler"
-  sampler:
-    name: "Eryn"
-    n_walkers: 40     # number of ensemble walkers
-    n_temps:   3      # number of parallel-tempering levels
-    n_steps:   6000   # total MCMC steps (no burn-in; thin post-hoc if needed)
-    seed:      42     # global random seed for reproducibility
+  method: "mle"  # "mle" or "mcmc"
+
+  mle:                # options for the multi-start zoom optimiser (find_mle_zoom)
+    n_starts:  100    # random initial points across all zoom rounds
+    n_rounds:  3      # number of zoom rounds
+    maxiter:   2000   # optimiser iterations per start
+    seed:      42     # RNG seed for reproducible starts
+
+  mcmc:               # options for the eryn parallel-tempered sampler (run_sampler)
+    nwalkers:  40     # walkers per temperature
+    ntemps:    3      # parallel-tempering temperatures
+    nsteps:    6000   # MCMC steps (no burn-in; thin post-hoc if needed)
+    seed:      42     # RNG seed for reproducible starts
 
 
 condor:
