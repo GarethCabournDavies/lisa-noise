@@ -75,9 +75,7 @@ def run_sampler(
     def log_like(params: np.ndarray) -> float:
         return float(log_likelihood_fn(np.asarray(params, dtype=np.float64)))
 
-    priors = ProbDistContainer(
-        {i: uniform_dist(lb[i], ub[i]) for i in range(ndim)}
-    )
+    priors = ProbDistContainer({i: uniform_dist(lb[i], ub[i]) for i in range(ndim)})
     start_params = np.tile(rng.uniform(lb, ub, size=(nwalkers, ndim)), (ntemps, 1, 1))
 
     ensemble = EnsembleSampler(

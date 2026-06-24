@@ -95,9 +95,9 @@ def build_condor(
         request_cpus=spec.request_cpus,
         extra_lines=extra_lines,
         submit=str(spec.submit_dir),
-        log=str(spec.log_dir ),
-        output=str(spec.log_dir ),
-        error=str(spec.log_dir ),
+        log=str(spec.log_dir),
+        output=str(spec.log_dir),
+        error=str(spec.log_dir),
     )
 
     dag = pycondor.Dagman(name="pipeline", submit=str(spec.submit_dir))

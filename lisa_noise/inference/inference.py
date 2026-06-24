@@ -3,6 +3,7 @@ from typing import Any
 import numpy as np
 from dataclasses import dataclass, field
 
+
 @dataclass
 class InferenceData:
     """Internal inference outputs returned by the inference backend.
@@ -117,7 +118,6 @@ class Inference:
 
 
 def _params_to_dict(params: np.ndarray, names: list[str]) -> dict[str, float]:
-    """Map each parameter value to its name.
-    """
+    """Map each parameter value to its name."""
     params = np.asarray(params, dtype=float).ravel()
     return {name: float(value) for name, value in zip(names, params, strict=True)}

@@ -77,10 +77,12 @@ def validate_config(config: dict[str, Any]) -> None:
 
     model_cfg = config.get(model)
     if not model_cfg:
-        raise ValueError(
-            f"config.{model} section is required for model {model!r}."
-        )
+        raise ValueError(f"config.{model} section is required for model {model!r}.")
 
     science_band = model_cfg.get("science_band")
-    if not science_band or not science_band.get("f_min") or not science_band.get("f_max"):
+    if (
+        not science_band
+        or not science_band.get("f_min")
+        or not science_band.get("f_max")
+    ):
         raise ValueError(f"config.{model}.science_band must define f_min and f_max.")
