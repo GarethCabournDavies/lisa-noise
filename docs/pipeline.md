@@ -9,7 +9,7 @@ lisa-noise-pipe submit --config conf.yaml --scheduler condor
 then submit with
 
 ```bash
-condor_submit_dag pipeline.dag
+condor_submit_dag pipeline.submit
 ```
 
 ## Run a single segment directly
