@@ -2,7 +2,6 @@ general:
   n_segments: 2
   input_file: "/path/to/processed_noise_segments.h5"
   output_directory: "/path/to/output_directory/"
-  overwrite: false     # if true, delete any existing backend and restart                                                                                                    
   model: "modelled"
   use_jax: true
 

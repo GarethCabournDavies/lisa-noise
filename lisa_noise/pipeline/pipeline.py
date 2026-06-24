@@ -11,7 +11,6 @@ from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.modelled.prior import build_bounds
 from lisa_noise.inference import Inference, InferenceData
 from lisa_noise.io.write import write_inference_result
-from lisa_noise.config import load_config
 from lisa_noise.types import SegmentData, PipelineResult
 
 _PIPELINE_TYPES: dict[str, type[Pipeline]] = {}
@@ -140,9 +139,8 @@ class Pipeline:
         self.segment_idx = segment_idx
 
     @classmethod
-    def from_config(cls, config_path: str, segment_idx: int) -> Pipeline:
-        """Load config once and return the correct pipeline subclass."""
-        config = load_config(config_path)
+    def from_config(cls, config: dict, segment_idx: int) -> Pipeline:
+        """Return the correct pipeline subclass for an already-loaded config."""
         model_type = str(config["general"]["model"])
         if model_type not in _PIPELINE_TYPES:
             raise ValueError(
@@ -172,12 +170,16 @@ class Pipeline:
         inference_result = self._run_inference(log_likelihood, setup)
         return self._assemble_result(setup, inference_result)
 
-    def save(self, result: PipelineResult) -> Path:
-        """Write an assembled :class:`PipelineResult` to disk and return its path."""
-        output_file = (
+    def output_path(self) -> Path:
+        """Path to this segment's output file (whether or not it exists yet)."""
+        return (
             Path(self.config["general"]["output_directory"])
             / f"segment_{self.segment_idx}.h5"
         )
+
+    def save(self, result: PipelineResult) -> Path:
+        """Write an assembled :class:`PipelineResult` to disk and return its path."""
+        output_file = self.output_path()
         output_file.parent.mkdir(parents=True, exist_ok=True)
         write_inference_result(str(output_file), result)
         return output_file

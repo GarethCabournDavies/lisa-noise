@@ -22,13 +22,18 @@ def _resolve_n_segments(config: dict) -> int:
     return int(nseg)
 
 
-def _run_segment(config_path: str, segment_idx: int) -> None:
-    """Run inference for a single segment."""
+def _run_segment(config: dict, segment_idx: int) -> None:
+    """Run inference for a single segment, skipping it if its output exists.
+
+    Lets a killed ``run`` (or a re-submitted DAG) resume rather than redo
+    already-finished segments.
+    """
     from lisa_noise.pipeline.pipeline import Pipeline
 
-    config = load_config(config_path)
-    validate_config(config)
-    pipe = Pipeline.from_config(config_path, segment_idx=segment_idx)
+    pipe = Pipeline.from_config(config, segment_idx=segment_idx)
+    if pipe.output_path().exists():
+        print(f"[segment {segment_idx}] Output already exists, skipping.")
+        return
     result = pipe.execute()
     pipe.save(result)
 
@@ -54,18 +59,20 @@ def cmd_submit(args: argparse.Namespace) -> None:
 
 def cmd_run(args: argparse.Namespace) -> None:
     """Run one segment or all segments sequentially."""
+    config = load_config(args.config)
+    validate_config(config)
+
     if args.segment is not None:
-        _run_segment(args.config, args.segment)
+        _run_segment(config, args.segment)
         return
 
-    config = load_config(args.config)
     n_segments = _resolve_n_segments(config)
     if n_segments == 0:
         sys.exit("No segments found — check your config and data file.")
 
     os.makedirs(config["general"]["output_directory"], exist_ok=True)
     for segment_idx in range(n_segments):
-        _run_segment(args.config, segment_idx)
+        _run_segment(config, segment_idx)
 
 
 def cmd_collect(args: argparse.Namespace) -> None:

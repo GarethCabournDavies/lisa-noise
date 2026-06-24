@@ -229,32 +229,30 @@ class TestBuildCondor:
 
 class TestPipelineDispatch:
     def test_modelled_returns_modelled_pipeline(self, cfg_path):
+        from lisa_noise.config import load_config
         from lisa_noise.pipeline.pipeline import ModelledPipeline, Pipeline
 
-        pipe = Pipeline.from_config(cfg_path, segment_idx=0)
+        pipe = Pipeline.from_config(load_config(cfg_path), segment_idx=0)
         assert isinstance(pipe, ModelledPipeline)
 
     def test_segment_idx_stored_on_config(self, cfg_path):
+        from lisa_noise.config import load_config
         from lisa_noise.pipeline.pipeline import Pipeline
 
-        pipe = Pipeline.from_config(cfg_path, segment_idx=2)
+        pipe = Pipeline.from_config(load_config(cfg_path), segment_idx=2)
         assert pipe.segment_idx == 2
 
-    def test_unknown_model_raises_value_error(self, tmp_path):
+    def test_unknown_model_raises_value_error(self):
         from lisa_noise.pipeline.pipeline import Pipeline
 
-        path = tmp_path / "bad.yaml"
-        OmegaConf.save(OmegaConf.create({"general": {"model": "bogus"}}), path)
         with pytest.raises(ValueError, match="bogus"):
-            Pipeline.from_config(str(path), segment_idx=0)
+            Pipeline.from_config({"general": {"model": "bogus"}}, segment_idx=0)
 
-    def test_error_message_lists_available_types(self, tmp_path):
+    def test_error_message_lists_available_types(self):
         from lisa_noise.pipeline.pipeline import Pipeline
 
-        path = tmp_path / "bad.yaml"
-        OmegaConf.save(OmegaConf.create({"general": {"model": "bogus"}}), path)
         with pytest.raises(ValueError, match="modelled"):
-            Pipeline.from_config(str(path), segment_idx=0)
+            Pipeline.from_config({"general": {"model": "bogus"}}, segment_idx=0)
 
 
 # ── cmd_submit ────────────────────────────────────────────────────────────────
@@ -343,6 +341,7 @@ class TestCmdRun:
         from lisa_noise.cli.lisa_noise_pipe import cmd_run
 
         mock_pipe = MagicMock()
+        mock_pipe.output_path.return_value.exists.return_value = False
         with patch(
             "lisa_noise.pipeline.pipeline.Pipeline.from_config",
             return_value=mock_pipe,
@@ -353,10 +352,27 @@ class TestCmdRun:
         mock_pipe.execute.assert_called_once()
         mock_pipe.save.assert_called_once_with(mock_pipe.execute.return_value)
 
-    def test_passes_segment_idx_to_from_config(self, cfg_path):
+    def test_skips_segment_when_output_exists(self, cfg_path):
         from lisa_noise.cli.lisa_noise_pipe import cmd_run
 
         mock_pipe = MagicMock()
+        mock_pipe.output_path.return_value.exists.return_value = True
+        with patch(
+            "lisa_noise.pipeline.pipeline.Pipeline.from_config",
+            return_value=mock_pipe,
+        ):
+            args = argparse.Namespace(config=cfg_path, segment=1)
+            cmd_run(args)
+
+        mock_pipe.execute.assert_not_called()
+        mock_pipe.save.assert_not_called()
+
+    def test_passes_loaded_config_and_segment_idx_to_from_config(self, cfg_path):
+        from lisa_noise.cli.lisa_noise_pipe import cmd_run
+        from lisa_noise.config import load_config
+
+        mock_pipe = MagicMock()
+        mock_pipe.output_path.return_value.exists.return_value = False
         with patch(
             "lisa_noise.pipeline.pipeline.Pipeline.from_config",
             return_value=mock_pipe,
@@ -364,12 +380,14 @@ class TestCmdRun:
             args = argparse.Namespace(config=cfg_path, segment=7)
             cmd_run(args)
 
-        mock_from_config.assert_called_once_with(cfg_path, segment_idx=7)
+        mock_from_config.assert_called_once_with(load_config(cfg_path), segment_idx=7)
 
     def test_without_segment_runs_all_segments_sequentially(self, cfg_path):
         from lisa_noise.cli.lisa_noise_pipe import cmd_run
 
         pipes = [MagicMock(), MagicMock(), MagicMock()]
+        for pipe in pipes:
+            pipe.output_path.return_value.exists.return_value = False
         with patch(
             "lisa_noise.pipeline.pipeline.Pipeline.from_config",
             side_effect=pipes,
