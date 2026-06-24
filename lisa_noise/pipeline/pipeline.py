@@ -1,5 +1,6 @@
 # Licensed under an apache style license -- see LICENSE.md
 from __future__ import annotations
+import logging
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
@@ -12,6 +13,8 @@ from lisa_noise.modelled.prior import build_bounds
 from lisa_noise.inference import Inference, InferenceData
 from lisa_noise.io.write import write_inference_result
 from lisa_noise.types import SegmentData, PipelineResult
+
+logger = logging.getLogger(__name__)
 
 _PIPELINE_TYPES: dict[str, type[Pipeline]] = {}
 
@@ -212,13 +215,13 @@ class Pipeline:
             options=options,
             use_jax=self.config["general"].get("use_jax", False),
         )
-        print(f"[segment {self.segment_idx}] Running inference ({method})")
+        logger.info("[segment %d] Running inference (%s)", self.segment_idx, method)
         result = inference.run(
             log_likelihood=log_likelihood,
             bounds=setup.bounds,
             param_names=setup.param_names,
         )
-        print(f"[segment {self.segment_idx}] Inference complete")
+        logger.info("[segment %d] Inference complete", self.segment_idx)
         return result
 
     def _assemble_result(

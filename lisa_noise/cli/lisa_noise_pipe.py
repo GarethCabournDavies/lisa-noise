@@ -1,10 +1,13 @@
 # Licensed under an apache style license -- see LICENSE.md
 from __future__ import annotations
 import argparse
+import logging
 import os
 import sys
 from lisa_noise.cli.schedulers import build_condor, build_slurm
 from lisa_noise.config import load_config, validate_config
+
+logger = logging.getLogger(__name__)
 
 
 def _resolve_n_segments(config: dict) -> int:
@@ -32,7 +35,7 @@ def _run_segment(config: dict, segment_idx: int) -> None:
 
     pipe = Pipeline.from_config(config, segment_idx=segment_idx)
     if pipe.output_path().exists():
-        print(f"[segment {segment_idx}] Output already exists, skipping.")
+        logger.info("[segment %d] Output already exists, skipping.", segment_idx)
         return
     result = pipe.execute()
     pipe.save(result)
@@ -44,7 +47,7 @@ def cmd_submit(args: argparse.Namespace) -> None:
     validate_config(config)
 
     n_segments = _resolve_n_segments(config)
-    print(f"Found {n_segments} segments.")
+    logger.info("Found %d segments.", n_segments)
 
     if n_segments == 0:
         sys.exit("No segments found — check your config and data file.")
@@ -83,9 +86,9 @@ def cmd_collect(args: argparse.Namespace) -> None:
     output_dir = config["general"]["output_directory"]
     out_path = os.path.join(output_dir, "combined_results.h5")
 
-    print(f"Collecting segment_*.h5 files from {output_dir}")
+    logger.info("Collecting segment_*.h5 files from %s", output_dir)
     collect_segments(output_dir, out_path)
-    print(f"Combined results written to {out_path}")
+    logger.info("Combined results written to %s", out_path)
 
 
 def main() -> None:
@@ -95,6 +98,12 @@ def main() -> None:
         prog="lisa-noise-pipe",
         description="LISA noise pipeline orchestrator.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--log-level",
+        default="INFO",
+        choices=["DEBUG", "INFO", "WARNING", "ERROR"],
+        help="Logging verbosity (default: INFO).",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -127,11 +136,15 @@ def main() -> None:
     # -- collect ---------------------------------------------------------------
     cp = subparsers.add_parser(
         "collect",
-        help="Aggregate segment outputs into a (3, 3, Nf, Nt) covariance array.",
+        help="Merge per-segment result files into one combined HDF5 file.",
     )
     cp.add_argument("--config", required=True, metavar="CONFIG.yaml")
 
     args = parser.parse_args()
+    logging.basicConfig(
+        level=args.log_level,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+    )
 
     dispatch = {
         "submit": cmd_submit,

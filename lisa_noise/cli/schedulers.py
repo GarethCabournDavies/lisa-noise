@@ -1,12 +1,15 @@
 # Licensed under an apache style license -- see LICENSE.md
 from __future__ import annotations
 
+import logging
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pycondor
+
+logger = logging.getLogger(__name__)
 
 
 # ── Shared job description ────────────────────────────────────────────────────
@@ -113,8 +116,10 @@ def build_condor(
     collect_job.add_parent(run_job)
     dag.build(makedirs=True, fancyname=False)
 
-    print(
-        f"Condor DAG → {spec.submit_dir / 'pipeline.submit'}  ({n_segments} segment jobs + collect)"
+    logger.info(
+        "Condor DAG → %s  (%d segment jobs + collect)",
+        spec.submit_dir / "pipeline.submit",
+        n_segments,
     )
 
     if submit:
