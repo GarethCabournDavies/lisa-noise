@@ -230,9 +230,7 @@ class TDI2NoiseModel:
         )
 
 
-def model_from_result(
-    result: PipelineResult, frequency: np.ndarray
-) -> TDI2NoiseModel:
+def model_from_result(result: PipelineResult, frequency: np.ndarray) -> TDI2NoiseModel:
     """Rebuild the :class:`TDI2NoiseModel` from a stored modelled result.
 
     Reconstructs the spline knots (ghost values from the stored knot values) and
