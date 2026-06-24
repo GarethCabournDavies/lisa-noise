@@ -21,14 +21,13 @@ from omegaconf import OmegaConf
 def cfg_path(tmp_path):
     """Minimal config YAML covering all keys accessed by the CLI."""
     cfg = {
-        "model": "modelled",
         "general": {
             "n_segments": 3,
             "input_file": str(tmp_path / "input.h5"),
             "output_directory": str(tmp_path / "output"),
+            "model": "modelled",
         },
         "condor": {
-            "memory": "4GB",
             "request_memory": "4GB",
             "request_cpus": 1,
             "accounting_tag": "group.test.lisa_noise",
@@ -53,11 +52,11 @@ class TestLoadConfig:
         from lisa_noise.config import load_config
 
         cfg = load_config(cfg_path)
-        assert cfg["model"] == "modelled"
+        assert cfg["general"]["model"] == "modelled"
         assert cfg["general"]["n_segments"] == 3
         assert cfg["general"]["output_directory"]
         assert cfg["general"]["input_file"]
-        assert cfg["condor"]["memory"] == "4GB"
+        assert cfg["condor"]["request_memory"] == "4GB"
 
     def test_general_paths_accessible(self, cfg_path):
         from lisa_noise.config import load_config
@@ -66,27 +65,43 @@ class TestLoadConfig:
         assert cfg["general"]["input_file"]
         assert cfg["general"]["output_directory"]
 
-    def test_merge_later_overrides(self, tmp_path):
+    def test_user_config_overrides_defaults(self, tmp_path):
         from lisa_noise.config import load_config
 
-        base = tmp_path / "base.yaml"
         override = tmp_path / "override.yaml"
-        OmegaConf.save(OmegaConf.create({"a": 1, "b": 2}), base)
-        OmegaConf.save(OmegaConf.create({"b": 99}), override)
-        cfg = load_config(str(base), str(override))
-        assert cfg["a"] == 1
-        assert cfg["b"] == 99
+        OmegaConf.save(OmegaConf.create({"prior": {"width_dex": 5.0}}), override)
+        cfg = load_config(str(override))
+        # user value wins over the package default
+        assert cfg["prior"]["width_dex"] == 5.0
+        # unrelated defaults remain in place
+        assert cfg["general"]["model"] == "modelled"
 
-    def test_merge_adds_keys(self, tmp_path):
+    def test_later_path_overrides_earlier(self, tmp_path):
         from lisa_noise.config import load_config
 
-        base = tmp_path / "base.yaml"
-        extra = tmp_path / "extra.yaml"
-        OmegaConf.save(OmegaConf.create({"a": 1}), base)
-        OmegaConf.save(OmegaConf.create({"b": 2}), extra)
-        cfg = load_config(str(base), str(extra))
-        assert cfg["a"] == 1
-        assert cfg["b"] == 2
+        first = tmp_path / "first.yaml"
+        second = tmp_path / "second.yaml"
+        OmegaConf.save(OmegaConf.create({"prior": {"width_dex": 5.0}}), first)
+        OmegaConf.save(OmegaConf.create({"prior": {"width_dex": 9.0}}), second)
+        cfg = load_config(str(first), str(second))
+        assert cfg["prior"]["width_dex"] == 9.0
+
+    def test_unknown_key_rejected(self, tmp_path):
+        from lisa_noise.config import load_config
+
+        bad = tmp_path / "bad.yaml"
+        # width_dx is a typo of width_dex — must be rejected, not silently dropped
+        OmegaConf.save(OmegaConf.create({"prior": {"width_dx": 5.0}}), bad)
+        with pytest.raises(ValueError, match="width_dx"):
+            load_config(str(bad))
+
+    def test_unknown_section_rejected(self, tmp_path):
+        from lisa_noise.config import load_config
+
+        bad = tmp_path / "bad.yaml"
+        OmegaConf.save(OmegaConf.create({"nonsense": {"x": 1}}), bad)
+        with pytest.raises(ValueError, match="nonsense"):
+            load_config(str(bad))
 
 
 # ── build_condor ──────────────────────────────────────────────────────────────
@@ -265,14 +280,13 @@ class TestCmdSubmit:
         OmegaConf.save(
             OmegaConf.create(
                 {
-                    "model": "modelled",
                     "general": {
                         "n_segments": 0,
                         "input_file": str(tmp_path / "input.h5"),
                         "output_directory": str(tmp_path / "out"),
+                        "model": "modelled",
                     },
                     "condor": {
-                        "memory": "4GB",
                         "request_memory": "4GB",
                         "request_cpus": 1,
                     },

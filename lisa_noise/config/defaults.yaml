@@ -11,14 +11,6 @@ general:
 prior:
   width_dex: 20.0   # full width of the uniform prior on each knot in log10 units
 
-# ── Instrument defaults ───────────────────────────────────────────────────────
-instrument:
-  testmass_asds: 3.0e-15      # m/s²/√Hz
-  testmass_fknees: 0.4e-3     # Hz
-  testmass_fbreak: 8.0e-3     # Hz
-  oms_sci_carrier_asds: 15.0e-12  # m/√Hz
-  oms_fknees: 2.0e-3          # Hz
-
 # ── Inference ─────────────────────────────────────────────────────────────────
 inference:
   method: "mle"  # "mle" or "sampler"
@@ -34,4 +26,10 @@ condor:
   request_memory: "4 GB"
   request_cpus: 1
   accounting_tag: ""   # optional HTCondor accounting group, e.g. group.user.project
+  environment_path: "" # optional path to /path/to/project or /path/to/project/.venv used to set executable
+
+slurm:
+  request_memory: "4 GB"
+  request_cpus: 1
+  accounting_tag: ""   # optional Slurm account, passed as --account
   environment_path: "" # optional path to /path/to/project or /path/to/project/.venv used to set executable

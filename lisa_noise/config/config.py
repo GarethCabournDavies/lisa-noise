@@ -6,19 +6,23 @@ from pathlib import Path
 from typing import Any
 
 from omegaconf import OmegaConf
+from omegaconf.errors import OmegaConfBaseException
 
 _CONFIG_DIR = Path(__file__).parent
 _PACKAGE_DEFAULTS = [
     _CONFIG_DIR / "defaults.yaml",
     _CONFIG_DIR / "mojito_processor_defaults.yaml",
+    _CONFIG_DIR.parent / "modelled" / "modelled_default.yaml",
 ]
 
 
 def load_config(*paths: str | Path) -> dict[str, Any]:
     """Load and merge config files on top of the package defaults.
 
-    Package defaults are always the base layer; each subsequent file overrides
-    the previous ones.
+    The merged package defaults act as the schema: every key a user config
+    sets must already exist in the defaults. A typo or an unknown key is
+    rejected with a clear error rather than being silently dropped (which would
+    leave the run using a default value the user never intended).
 
     Parameters
     ----------
@@ -29,9 +33,21 @@ def load_config(*paths: str | Path) -> dict[str, Any]:
     -------
     dict
         Plain Python dict; no OmegaConf types leak out.
+
+    Raises
+    ------
+    ValueError
+        If a user config sets a key not defined in the package defaults.
     """
-    configs = [OmegaConf.load(p) for p in _PACKAGE_DEFAULTS + list(paths)]
-    merged = OmegaConf.merge(*configs)
+    schema = OmegaConf.merge(*[OmegaConf.load(p) for p in _PACKAGE_DEFAULTS])
+    OmegaConf.set_struct(schema, True)
+    try:
+        merged = OmegaConf.merge(schema, *[OmegaConf.load(p) for p in paths])
+    except OmegaConfBaseException as exc:
+        raise ValueError(
+            f"Invalid configuration: {exc}. This usually means a key is "
+            "misspelled or not defined in the package defaults."
+        ) from exc
     config = OmegaConf.to_container(merged, resolve=True)
     return config  # type: ignore[arg-type, return-value]
 
@@ -59,8 +75,12 @@ def validate_config(config: dict[str, Any]) -> None:
     if not model:
         raise ValueError("config.general.model is required.")
 
-    science_band = config.get(model, {}).get("science_band", {})
-    if science_band and (
-        not science_band.get("f_min") or not science_band.get("f_max")
-    ):
+    model_cfg = config.get(model)
+    if not model_cfg:
+        raise ValueError(
+            f"config.{model} section is required for model {model!r}."
+        )
+
+    science_band = model_cfg.get("science_band")
+    if not science_band or not science_band.get("f_min") or not science_band.get("f_max"):
         raise ValueError(f"config.{model}.science_band must define f_min and f_max.")

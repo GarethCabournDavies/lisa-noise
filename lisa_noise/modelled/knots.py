@@ -22,8 +22,9 @@ def psds_from_cfg(freq, instru_cfg=None):
     freq : (N,) array
         Frequencies in Hz.
     instru_cfg : dict, optional
-        Instrument configuration dict. If None, loaded from package defaults.
-        If provided, merged with defaults (overrides only specified keys).
+        Instrument configuration dict. If None, loaded from the ``modelled``
+        package defaults. If provided, merged with those defaults (overrides
+        only the specified keys).
 
     Returns
     -------
@@ -34,7 +35,7 @@ def psds_from_cfg(freq, instru_cfg=None):
     """
     from lisa_noise.config import load_config
 
-    defaults = load_config()["instrument"]
+    defaults = load_config()["modelled"]["instrument"]
     cfg = {**defaults, **(instru_cfg or {})}
     S_tma = (
         cfg["testmass_asds"] ** 2
