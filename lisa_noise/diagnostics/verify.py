@@ -130,12 +130,20 @@ def plot_verification(v: SegmentVerification):
         for row in range(3):
             ax = axes[row, col]
             ax.loglog(
-                v.freq, pgram[:, row], color="0.72", lw=0.5, alpha=0.8,
+                v.freq,
+                pgram[:, row],
+                color="0.72",
+                lw=0.5,
+                alpha=0.8,
                 label="Periodogram",
             )
             ax.loglog(v.freq, model[:, row], color="C0", lw=1.8, label="Model")
             ax.loglog(
-                v.freq, l1[:, row], color="red", lw=1.4, ls="--",
+                v.freq,
+                l1[:, row],
+                color="red",
+                lw=1.4,
+                ls="--",
                 label="L1 noise estimate",
             )
             ax.set_ylabel(f"TDI-{name[row]} PSD [Hz$^{{-1}}$]")
