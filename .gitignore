@@ -52,3 +52,12 @@ mojito_data/
 # OS
 .DS_Store
 Thumbs.db
+
+# Data products and run outputs (never committed)
+*.h5
+lisa_data/
+output/
+
+# Generated
+coverage.xml
+docs/_build/
