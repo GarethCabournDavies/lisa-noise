@@ -39,7 +39,9 @@ def _free_params(knots_dict):
     )
 
 
-def _make_result(knots_dict, model, params, segment_idx, t0):
+def _make_result(
+    knots_dict, model, params, segment_idx, t0, window=None, geometry=None
+):
     """Build a modelled PipelineResult mirroring ModelledPipeline.setup_model/save."""
     tma, oms = knots_dict["tma"], knots_dict["oms"]
     n_tma = int((~tma["ghost_mask"]).sum())
@@ -56,7 +58,7 @@ def _make_result(knots_dict, model, params, segment_idx, t0):
         param_names=param_names,
         mle={name: float(v) for name, v in zip(param_names, params)},
         diagnostics={"converged": True, "nit": 1},
-        geometry={"t0": float(t0), "ltts": np.asarray(model.ltts)},
+        geometry={"t0": float(t0), "ltts": np.asarray(model.ltts), **(geometry or {})},
         extras={
             "knots": {
                 "tma_freq": tma["freq"].tolist(),
@@ -65,7 +67,8 @@ def _make_result(knots_dict, model, params, segment_idx, t0):
                 "oms_freq": oms["freq"].tolist(),
                 "oms_log10_value": oms["log10_value"].tolist(),
                 "oms_ghost_mask": oms["ghost_mask"].astype(int).tolist(),
-            }
+            },
+            "window": window or {"enabled": False},
         },
     )
 
@@ -129,3 +132,103 @@ def test_get_XYZ_cov_picks_nearest_t0(tmp_path, freq, knots_dict, mock_data):
 
     np.testing.assert_allclose(C0, model(freq, params), rtol=1e-10, atol=1e-30)
     np.testing.assert_allclose(C1, model(freq, params + 2.0), rtol=1e-10, atol=1e-30)
+
+
+def test_windowed_result_roundtrip(tmp_path, mock_data):
+    """The window record persists, get_XYZ_cov stays untapered, and the
+    taper-convolved model can be rebuilt from the file alone."""
+    from lisa_noise.modelled.compute_covariance import covariance_from_result
+    from lisa_noise.modelled.window import build_window
+
+    n_samples, delta_t = 2**16, 0.25
+    freq_full = np.fft.rfftfreq(n_samples, delta_t)
+    freq = freq_full[(freq_full >= 1e-3) & (freq_full <= 1e-1)]
+    knots_dict = build_knots(freq, science_band=(1e-3, 1e-1))
+    params = _free_params(knots_dict)
+    window_kwargs = {"window": "tukey", "alpha": 0.2}
+    window_extras = {
+        "enabled": True,
+        "window": "tukey",
+        "alpha": 0.2,
+        "n_samples": n_samples,
+        "delta_t": delta_t,
+        "method": "patches",
+        "patch_tol": 1e-6,
+        "kernel_tol": 1e-10,
+        "instru_cfg": {"testmass_asds": 3.0e-15},
+    }
+    model = TDI2NoiseModel(
+        freq,
+        mock_data,
+        knots_dict,
+        window=build_window(window_kwargs["window"], n_samples, window_kwargs["alpha"]),
+        delta_t=delta_t,
+        method="patches",
+        patch_tol=1e-6,
+        instru_cfg={"testmass_asds": 3.0e-15},
+    )
+    result = _make_result(knots_dict, model, params, 0, 0.0, window=window_extras)
+
+    out_dir = tmp_path / "run"
+    out_dir.mkdir()
+    write_inference_result(str(out_dir / "segment_0.h5"), result)
+    loaded = read_inference_result(str(out_dir / "segment_0.h5"))
+    assert loaded.extras["window"]["enabled"]
+    assert loaded.extras["window"]["window"] == "tukey"
+    assert float(loaded.extras["window"]["alpha"]) == 0.2
+    assert loaded.extras["window"]["instru_cfg"]["testmass_asds"] == 3.0e-15
+
+    combined = tmp_path / "combined.h5"
+    collect_segments(str(out_dir), str(combined))
+    C_instrument = get_XYZ_cov(str(combined), freq, time=0.0)
+    np.testing.assert_allclose(
+        C_instrument, model.unwindowed(freq, params), rtol=1e-10, atol=1e-30
+    )
+
+    C_w = covariance_from_result(loaded, freq, windowed=True)
+    np.testing.assert_allclose(C_w, model(freq, params), rtol=1e-10, atol=1e-30)
+
+    # A result fit without the window cannot be rebuilt as windowed.
+    plain = _make_result(knots_dict, model, params, 1, 0.0)
+    with pytest.raises(ValueError, match="without the windowed covariance"):
+        covariance_from_result(plain, freq, windowed=True)
+
+
+def test_ltt_averaged_geometry_roundtrip(tmp_path, freq, knots_dict):
+    """A result fit with LTT-epoch averaging rebuilds the identical covariance."""
+    from lisa_noise.modelled.compute_covariance import covariance_from_result
+
+    t = np.linspace(0.0, 1.0e6, 50)
+    drift = {
+        "t_tdi": np.array([0.0]),
+        "ltt_times": t,
+        "ltts": {
+            k: 8.3 * (1.0 + 5e-3 * np.sin(2 * np.pi * t / 1.0e6 + i))
+            for i, k in enumerate(["12", "23", "31", "13", "32", "21"])
+        },
+    }
+    T, n_ep = 6.0e5, 4
+    model = TDI2NoiseModel(
+        freq, drift, knots_dict, t0=1.0e5, duration=T, n_ltt_epochs=n_ep
+    )
+    params = _free_params(knots_dict)
+    result = _make_result(
+        knots_dict,
+        model,
+        params,
+        0,
+        1.0e5,
+        geometry={"duration": T, "n_ltt_epochs": n_ep},
+    )
+    path = tmp_path / "segment_0.h5"
+    write_inference_result(str(path), result)
+    loaded = read_inference_result(str(path))
+    assert loaded.geometry["n_ltt_epochs"] == n_ep
+    assert loaded.geometry["duration"] == T
+    assert np.asarray(loaded.geometry["ltts"]).shape == (n_ep, 6)
+    np.testing.assert_allclose(
+        covariance_from_result(loaded, freq),
+        model(freq, params),
+        rtol=1e-10,
+        atol=1e-30,
+    )

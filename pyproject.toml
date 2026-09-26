@@ -86,3 +86,8 @@ source = [
 	"lisa_noise.cli"
 ]
 
+
+[tool.ruff.lint.per-file-ignores]
+# Example notebooks are exploratory: allow per-cell set-up before imports,
+# compact one-line plotting statements and short lambdas.
+"examples/**/*.ipynb" = ["E402", "E701", "E702", "E731", "E741"]
