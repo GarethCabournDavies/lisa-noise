@@ -103,6 +103,42 @@ class TestLoadConfig:
         with pytest.raises(ValueError, match="nonsense"):
             load_config(str(bad))
 
+    def test_windowed_covariance_block(self, tmp_path):
+        from lisa_noise.config import load_config
+
+        defaults = load_config()["modelled"]["windowed_covariance"]
+        assert defaults["enabled"] is True
+        assert defaults["method"] == "patches"
+        assert defaults["window_kwargs"] is None
+
+        good = tmp_path / "good.yaml"
+        OmegaConf.save(
+            OmegaConf.create(
+                {
+                    "modelled": {
+                        "windowed_covariance": {
+                            "enabled": False,
+                            "method": "exact",
+                            "window_kwargs": {"window": "tukey", "alpha": 0.05},
+                        }
+                    }
+                }
+            ),
+            good,
+        )
+        cfg = load_config(str(good))["modelled"]["windowed_covariance"]
+        assert cfg["enabled"] is False
+        assert cfg["method"] == "exact"
+        assert cfg["window_kwargs"] == {"window": "tukey", "alpha": 0.05}
+        assert cfg["patch_tol"] == 1e-5  # untouched default
+
+        bad = tmp_path / "bad.yaml"
+        OmegaConf.save(
+            OmegaConf.create({"modelled": {"windowed_covariance": {"n_max": 3}}}), bad
+        )
+        with pytest.raises(ValueError, match="n_max"):
+            load_config(str(bad))
+
 
 # ── build_condor ──────────────────────────────────────────────────────────────
 
