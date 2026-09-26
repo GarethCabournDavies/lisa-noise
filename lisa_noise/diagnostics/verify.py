@@ -22,6 +22,12 @@ class SegmentVerification:
     shape ``(Nf, 3, 2)`` with ``[..., 0]`` the lower and ``[..., 1]`` the upper
     edge; both are ``None`` for point-estimate (MLE) results. ``credible_level``
     records the enclosed posterior mass (e.g. ``0.95``).
+
+    When the fit used the windowed (taper-convolved) covariance,
+    ``model_windowed_xyz`` / ``model_windowed_aet`` hold that model — the
+    expectation of the periodogram of the tapered data — while ``model_*``
+    remain the untapered instrument PSD. The credible band then refers to the
+    windowed model.
     """
 
     segment_idx: int
@@ -36,6 +42,8 @@ class SegmentVerification:
     band_xyz: np.ndarray | None = None  # (Nf, 3, 2)
     band_aet: np.ndarray | None = None  # (Nf, 3, 2)
     credible_level: float | None = None
+    model_windowed_xyz: np.ndarray | None = None  # (Nf, 3)
+    model_windowed_aet: np.ndarray | None = None  # (Nf, 3)
 
 
 def _diag(cov: np.ndarray) -> np.ndarray:
@@ -54,6 +62,12 @@ def _interp_l1(
     return out
 
 
+def _windowed_fit(result) -> bool:
+    """Whether the result was fit with the taper-convolved covariance."""
+    win = result.extras.get("window") if result.extras else None
+    return bool(win and win.get("enabled"))
+
+
 def _posterior_band(
     result,
     freq_sci: np.ndarray,
@@ -66,7 +80,8 @@ def _posterior_band(
     Evaluates the model covariance for (a random subset of) the posterior
     samples and takes per-bin, per-channel percentiles. Returns ``(band_xyz,
     band_aet)``, each ``(Nf, 3, 2)`` with the lower/upper edge of the central
-    ``credible_level`` interval.
+    ``credible_level`` interval. For a windowed fit the band is that of the
+    windowed model, which is what the periodogram should scatter around.
     """
     samples = np.asarray(result.samples)
     if samples.shape[0] > max_samples:
@@ -75,7 +90,7 @@ def _posterior_band(
         samples = samples[idx]
 
     # One model build, reused across every sampled parameter vector.
-    model = model_from_result(result, freq_sci)
+    model = model_from_result(result, freq_sci, windowed=_windowed_fit(result))
     diag_xyz = np.empty((samples.shape[0], len(freq_sci), 3))
     diag_aet = np.empty_like(diag_xyz)
     for k, params in enumerate(samples):
@@ -149,6 +164,14 @@ def verify_segment(
     C_mle = np.asarray(covariance_from_result(result, freq_sci))
     C_aet = U_AET @ C_mle @ U_AET.T
 
+    # Taper-convolved model when the fit used it: what the periodogram of the
+    # tapered data is expected to look like, leakage through the nulls included.
+    model_w_xyz = model_w_aet = None
+    if _windowed_fit(result):
+        C_w = np.asarray(covariance_from_result(result, freq_sci, windowed=True))
+        model_w_xyz = _diag(C_w)
+        model_w_aet = _diag(U_AET @ C_w @ U_AET.T)
+
     # Posterior credible band, when the result carries samples (sampler runs).
     band_xyz = band_aet = level = None
     if result.samples is not None and len(result.samples) > 1:
@@ -180,6 +203,8 @@ def verify_segment(
         band_xyz=band_xyz,
         band_aet=band_aet,
         credible_level=level,
+        model_windowed_xyz=model_w_xyz,
+        model_windowed_aet=model_w_aet,
     )
 
 
@@ -194,12 +219,29 @@ def plot_verification(v: SegmentVerification):
     )
 
     has_band = v.band_xyz is not None
+    has_windowed = v.model_windowed_xyz is not None
     model_label = "Model (MAP)" if has_band else "Model"
+    if has_windowed:
+        model_label += ", instrument PSD"
     columns = [
-        ("XYZ", v.periodogram_xyz, v.model_xyz, v.l1_xyz, v.band_xyz),
-        ("AET", v.periodogram_aet, v.model_aet, v.l1_aet, v.band_aet),
+        (
+            "XYZ",
+            v.periodogram_xyz,
+            v.model_xyz,
+            v.l1_xyz,
+            v.band_xyz,
+            v.model_windowed_xyz,
+        ),
+        (
+            "AET",
+            v.periodogram_aet,
+            v.model_aet,
+            v.l1_aet,
+            v.band_aet,
+            v.model_windowed_aet,
+        ),
     ]
-    for col, (name, pgram, model, l1, band) in enumerate(columns):
+    for col, (name, pgram, model, l1, band, model_w) in enumerate(columns):
         for row in range(3):
             ax = axes[row, col]
             ax.loglog(
@@ -222,6 +264,14 @@ def plot_verification(v: SegmentVerification):
                     label=f"{pct}% credible",
                 )
             ax.loglog(v.freq, model[:, row], color="C0", lw=1.8, label=model_label)
+            if model_w is not None:
+                ax.loglog(
+                    v.freq,
+                    model_w[:, row],
+                    color="C1",
+                    lw=1.4,
+                    label="Model (windowed): taper-convolved",
+                )
             ax.loglog(
                 v.freq,
                 l1[:, row],
