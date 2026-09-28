@@ -10,7 +10,6 @@ from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
 from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.modelled.prior import build_bounds
-from lisa_noise.modelled.window import build_window
 from lisa_noise.inference import Inference, InferenceData
 from lisa_noise.io.write import write_inference_result
 from lisa_noise.types import SegmentData, PipelineResult
@@ -48,17 +47,12 @@ class SetupData:
     t0
         Segment start epoch (TCB seconds) at which the LTTs were evaluated.
     ltts
-        Light travel times in segwo link order ``[12, 23, 31, 13, 32, 21]``:
-        shape ``(6,)`` when evaluated at ``t0`` only, ``(n_ltt_epochs, 6)``
-        when the geometry is averaged over the segment. Persisted so the
-        covariance can be rebuilt from the output file alone.
+        Light travel times evaluated at ``t0``, shape ``(6,)`` in segwo link
+        order ``[12, 23, 31, 13, 32, 21]``. Persisted so the covariance can be
+        rebuilt from the output file alone.
     output_extras
         Mode-specific metadata passed through to ``PipelineResult.extras``.
         For ``modelled`` this contains knot frequencies, ghost masks and values.
-    duration
-        Segment length ``N Δt`` in seconds (needed to reproduce the epochs).
-    n_ltt_epochs
-        Number of LTT epochs averaged over.
     """
 
     model_name: str
@@ -71,8 +65,6 @@ class SetupData:
     t0: float = 0.0
     ltts: np.ndarray | None = None
     output_extras: dict[str, Any] = field(default_factory=dict)
-    duration: float | None = None
-    n_ltt_epochs: int = 1
 
 
 # ── Stage helpers (pure functions; inputs in, outputs out) ────────────────────
@@ -249,8 +241,6 @@ class Pipeline:
             geometry={
                 "t0": float(setup.t0),
                 "ltts": np.asarray(setup.ltts),
-                "duration": setup.duration,
-                "n_ltt_epochs": int(setup.n_ltt_epochs),
             },
             extras=setup.output_extras,
         )
@@ -271,121 +261,19 @@ class ModelledPipeline(Pipeline):
 
         knots_cfg = model_cfg.get("knots", {})
         mask_cfg = model_cfg.get("mask", {})
-        window_cfg = model_cfg.get("windowed_covariance") or {}
-        geometry_cfg = model_cfg.get("geometry") or {}
-        n_ltt_epochs = int(geometry_cfg.get("n_ltt_epochs", 1))
-        duration = float(segment.n_samples * segment.delta_t)
         knots = build_knots(
             segment.freq,
             science_band=science_band,
             instru_cfg=model_cfg.get("instrument"),
             n_oms_knots=int(knots_cfg.get("n_oms_knots", 8)),
         )
-
-        window_extras: dict[str, Any] = {"enabled": False}
-        model_kwargs: dict[str, Any] = {}
-        if bool(window_cfg.get("enabled", False)):
-            window_kwargs = _resolve_window_kwargs(
-                segment.window_kwargs, window_cfg.get("window_kwargs")
-            )
-            alpha = window_kwargs.get("alpha")
-            model_kwargs = dict(
-                window=build_window(window_kwargs["window"], segment.n_samples, alpha),
-                delta_t=segment.delta_t,
-                method=str(window_cfg.get("method", "patches")),
-                patch_tol=float(window_cfg.get("patch_tol", 1e-5)),
-                kernel_tol=float(window_cfg.get("kernel_tol", 1e-10)),
-                instru_cfg=model_cfg.get("instrument"),
-            )
-            window_extras = {
-                "enabled": True,
-                "window": str(window_kwargs["window"]),
-                "alpha": None if alpha is None else float(alpha),
-                "n_samples": int(segment.n_samples),
-                "delta_t": float(segment.delta_t),
-                "method": model_kwargs["method"],
-                "patch_tol": model_kwargs["patch_tol"],
-                "kernel_tol": model_kwargs["kernel_tol"],
-                "instru_cfg": dict(model_cfg.get("instrument") or {}),
-            }
-
-        response_cfg = model_cfg.get("conditioning_response") or {}
-        response_extras: dict[str, Any] = {"enabled": False}
-        if bool(response_cfg.get("enabled", True)):
-            if segment.processing_kwargs is None:
-                logger.warning(
-                    "[segment %d] conditioning_response is enabled but the data "
-                    "file carries no /pipeline_params record; the filter and "
-                    "decimation responses are not modelled.",
-                    self.segment_idx,
-                )
-            else:
-                model_kwargs["response"] = dict(segment.processing_kwargs)
-                model_kwargs.setdefault("instru_cfg", model_cfg.get("instrument"))
-                response_extras = {
-                    "enabled": True,
-                    **segment.processing_kwargs,
-                    "instru_cfg": dict(model_cfg.get("instrument") or {}),
-                }
-
         model = TDI2NoiseModel(
             segment.freq,
             segment.ltts,
             knots,
             t0=segment.t0,
             xp=xp,
-            duration=duration,
-            n_ltt_epochs=n_ltt_epochs,
-            **model_kwargs,
         )
-        if model.response_info is not None:
-            info = model.response_info
-            logger.info(
-                "[segment %d] Conditioning response modelled: %.4g Hz -> %.4g Hz, "
-                "R(f) in [%.4f, %.4f] over the band, alias orders %s, %d fitted "
-                "alias blocks",
-                self.segment_idx,
-                info["fs_in"],
-                info["fs_out"],
-                info["response_min"],
-                info["response_max"],
-                info["alias_orders"],
-                info["n_alias_blocks"],
-            )
-        if n_ltt_epochs > 1:
-            logger.info(
-                "[segment %d] Geometry averaged over %d LTT epochs across %.2f days",
-                self.segment_idx,
-                n_ltt_epochs,
-                duration / 86400.0,
-            )
-        if model.window_info is not None:
-            info = model.window_info
-            logger.info(
-                "[segment %d] Windowed covariance (%s): %s(alpha=%s), Σk=%.5f, "
-                "guard half-width %d bins, grid %d bins, FFT length %d",
-                self.segment_idx,
-                info["method"],
-                window_extras["window"],
-                window_extras["alpha"],
-                info["kernel_sum"],
-                info["half_width"],
-                info["n_grid"],
-                info["n_fft"],
-            )
-            if "patches" in info:
-                logger.info(
-                    "[segment %d] Exact convolution on %d patches (%d of %d bins): %s; "
-                    "max relative deviation from the exact convolution at the seed "
-                    "%.2e (at %.3g Hz)",
-                    self.segment_idx,
-                    len(info["patches"]),
-                    info["patch_bins"],
-                    info["i_hi"] - info["i_lo"] + 1,
-                    info["patches"],
-                    info["self_check"]["max_rel_dev"],
-                    info["self_check"]["argmax_freq"],
-                )
 
         prior_width = float(self.config["prior"]["width_dex"])
         bounds, x0 = build_bounds(
@@ -394,38 +282,16 @@ class ModelledPipeline(Pipeline):
             prior_width_subdominant=prior_width,
         )
 
-        # Null detection on the untapered instrument covariance in both modes,
-        # so the mask does not depend on the taper (leakage fills the nulls in
-        # the windowed model, which would make detection threshold-fragile).
-        mask = None
-        if bool(mask_cfg.get("enabled", True)):
-            C_init = np.asarray(model.unwindowed(segment.freq, x0))
-            mask = build_likelihood_mask(
-                segment.freq,
-                C_init,
-                n_buffer=int(mask_cfg.get("n_buffer", 100)),
-                min_null_depth=float(mask_cfg.get("min_null_depth", 1e2)),
-                min_null_depth_cross=float(mask_cfg.get("min_null_depth_cross", 10.0)),
-                cluster_tolerance=int(mask_cfg.get("cluster_tolerance", 10)),
-                search_window=int(mask_cfg.get("search_window", 20)),
-            )
-            logger.info(
-                "[segment %d] Null mask excludes %d of %d bins",
-                self.segment_idx,
-                int((~mask).sum()),
-                int(mask.size),
-            )
-        else:
-            logger.info("[segment %d] Null mask disabled", self.segment_idx)
-            if not model.windowed:
-                logger.warning(
-                    "[segment %d] Null mask disabled with the untapered covariance: "
-                    "the model is singular at the TDI nulls where the data have a "
-                    "leaked floor, and the fit will be badly biased. Enable "
-                    "modelled.windowed_covariance (and geometry.n_ltt_epochs > 1) "
-                    "or re-enable the mask.",
-                    self.segment_idx,
-                )
+        C_init = model(segment.freq, x0)
+        mask = build_likelihood_mask(
+            segment.freq,
+            C_init,
+            n_buffer=int(mask_cfg.get("n_buffer", 100)),
+            min_null_depth=float(mask_cfg.get("min_null_depth", 1e2)),
+            min_null_depth_cross=float(mask_cfg.get("min_null_depth_cross", 10.0)),
+            cluster_tolerance=int(mask_cfg.get("cluster_tolerance", 10)),
+            search_window=int(mask_cfg.get("search_window", 20)),
+        )
 
         tma, oms = knots["tma"], knots["oms"]
         n_tma = int((~tma["ghost_mask"]).sum())
@@ -444,8 +310,6 @@ class ModelledPipeline(Pipeline):
             mask=mask,
             t0=float(segment.t0),
             ltts=np.asarray(model.ltts),
-            duration=duration,
-            n_ltt_epochs=n_ltt_epochs,
             output_extras={
                 "knots": {
                     "tma_freq": tma["freq"].tolist(),
@@ -454,51 +318,9 @@ class ModelledPipeline(Pipeline):
                     "oms_freq": oms["freq"].tolist(),
                     "oms_log10_value": oms["log10_value"].tolist(),
                     "oms_ghost_mask": oms["ghost_mask"].astype(int).tolist(),
-                },
-                "window": window_extras,
-                "response": response_extras,
+                }
             },
         )
-
-
-def _resolve_window_kwargs(
-    from_file: dict[str, Any] | None, from_config: dict[str, Any] | None
-) -> dict[str, Any]:
-    """Pick the taper record for the windowed covariance.
-
-    The processed HDF5 file is the source of truth (it records the taper that
-    was actually applied). A config override is accepted when the file has no
-    record, or when it agrees with the file; a disagreement is an error rather
-    than a silent choice.
-    """
-    if from_config:
-        override = {str(k): v for k, v in dict(from_config).items()}
-        if "window" not in override:
-            raise ValueError("windowed_covariance.window_kwargs needs a 'window' key.")
-        if from_file:
-            same_name = (
-                str(override["window"]).lower()
-                == str(from_file.get("window", "")).lower()
-            )
-            a_cfg, a_file = override.get("alpha"), from_file.get("alpha")
-            same_alpha = (
-                a_cfg is None
-                or a_file is None
-                or np.isclose(float(a_cfg), float(a_file))
-            )
-            if not (same_name and same_alpha):
-                raise ValueError(
-                    "windowed_covariance.window_kwargs disagrees with the taper "
-                    f"recorded in the data file: config {override}, file {from_file}."
-                )
-        return override
-    if from_file:
-        return {str(k): v for k, v in from_file.items()}
-    raise ValueError(
-        "windowed_covariance is enabled but the data file carries no "
-        "/pipeline_params/window record. Set modelled.windowed_covariance."
-        "window_kwargs (e.g. {window: tukey, alpha: 0.025}) or disable it."
-    )
 
 
 class UnmodelledPipeline(Pipeline):

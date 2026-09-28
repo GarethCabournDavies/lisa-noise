@@ -9,7 +9,6 @@ from typing import Any
 import h5py
 import numpy as np
 
-from lisa_noise.modelled.response import read_processing_kwargs
 from lisa_noise.types import PipelineResult, SegmentData
 
 
@@ -67,39 +66,7 @@ def load_segment(
         delta_t=float(noise_data.dt),
         t0=float(noise_data.t0),
         ltts=ltts,
-        window_kwargs=read_window_kwargs(data_file),
-        processing_kwargs=read_processing_kwargs(data_file),
     )
-
-
-def read_window_kwargs(data_file: str) -> dict[str, Any] | None:
-    """Return the taper record MojitoProcessor stored in a processed HDF5 file.
-
-    ``MojitoProcessor.io.write.write`` saves the ``window_kwargs`` used when
-    the segments were tapered as attributes of ``/pipeline_params/window``
-    (e.g. ``window="tukey"``, ``alpha=0.025``), but ``load_processed`` does
-    not return them. They are needed to rebuild the taper for the windowed
-    covariance.
-
-    Returns
-    -------
-    dict or None
-        ``{"window": str, "alpha": float, ...}`` with plain Python values, or
-        ``None`` if the file has no window record (no taper information).
-    """
-    with h5py.File(data_file, "r") as f:
-        if "pipeline_params" not in f or "window" not in f["pipeline_params"]:
-            return None
-        attrs = dict(f["pipeline_params"]["window"].attrs)
-    if not attrs:
-        return None
-    out: dict[str, Any] = {}
-    for key, value in attrs.items():
-        value = _decode(value)
-        if isinstance(value, np.generic):
-            value = value.item()
-        out[str(key)] = value
-    return out
 
 
 def count_segments(data_file: str) -> int:
@@ -164,12 +131,10 @@ def _read_result_group(grp: h5py.Group, schema_version: str) -> PipelineResult:
 
     geometry: dict[str, Any] = {}
     if "geometry" in grp:
-        geo = grp["geometry"]
-        geometry = {"t0": float(geo.attrs["t0"]), "ltts": geo["ltts"][()]}
-        if "duration" in geo.attrs:
-            geometry["duration"] = float(geo.attrs["duration"])
-        if "n_ltt_epochs" in geo.attrs:
-            geometry["n_ltt_epochs"] = int(geo.attrs["n_ltt_epochs"])
+        geometry = {
+            "t0": float(grp["geometry"].attrs["t0"]),
+            "ltts": grp["geometry"]["ltts"][()],
+        }
 
     extras = _read_mapping(grp["extras"]) if "extras" in grp else {}
 

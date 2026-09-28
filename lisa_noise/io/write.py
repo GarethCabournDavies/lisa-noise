@@ -21,9 +21,8 @@ def write_inference_result(filepath: str, result: PipelineResult) -> None:
         attrs: model_name, segment_idx, method, science_band
         param_names  (dataset, string array)
       geometry/
-        attrs: t0, duration (optional), n_ltt_epochs (optional)
-        ltts         (dataset, (6,) light travel times at t0, or
-                      (n_ltt_epochs, 6) at the epochs averaged over)
+        attrs: t0
+        ltts         (dataset, (6,) evaluated light travel times)
       inference/
         mle/         (one attr per parameter name)
         diagnostics/ (optional, one attr per key)
@@ -54,10 +53,6 @@ def write_inference_result(filepath: str, result: PipelineResult) -> None:
             geo = f.create_group("geometry")
             geo.attrs["t0"] = float(result.geometry["t0"])
             geo.create_dataset("ltts", data=np.asarray(result.geometry["ltts"]))
-            if result.geometry.get("duration") is not None:
-                geo.attrs["duration"] = float(result.geometry["duration"])
-            if result.geometry.get("n_ltt_epochs") is not None:
-                geo.attrs["n_ltt_epochs"] = int(result.geometry["n_ltt_epochs"])
 
         grp = f.create_group("inference")
         _write_mapping(grp.create_group("mle"), result.mle)
