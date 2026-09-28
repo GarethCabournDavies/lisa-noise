@@ -33,9 +33,54 @@ modelled:
   # Controls which frequency bins are excluded from the Whittle likelihood.
   # Bins near TDI-2 PSD/CSD nulls are masked to avoid near-singular covariances.
   mask:
+    enabled:              true   # false: no bins are excluded from the likelihood
     n_buffer:             100    # bins masked either side of each null centre
     min_null_depth:       100.0  # auto-PSD null detection threshold (ratio)
     min_null_depth_cross: 10.0   # cross-PSD null detection threshold (ratio)
     cluster_tolerance:    10     # detections within this many bins are merged
     search_window:        20     # bins searched around each cluster centre
+
+
+  # ── Geometry ──────────────────────────────────────────────────────────────────
+  # The arm lengths drift by ~5e-4 over a 7-day segment, moving the TDI nulls
+  # by tens of frequency bins. With n_ltt_epochs > 1 the frozen TDI kernels are
+  # averaged over that many epochs spread across the segment, so the model is
+  # the time-averaged spectrum (no per-call cost; set-up scales with epochs).
+  # 1 evaluates the geometry at the segment start only (the pre-Sep-2026
+  # behaviour); 8 is enough for a 7-day segment.
+  geometry:
+    n_ltt_epochs: 8
+
+
+  # ── Windowed (taper-convolved) covariance ─────────────────────────────────────
+  # The time series are tapered before the FFT. The exact variance of each
+  # frequency bin is then the circular convolution of the model covariance with
+  # the squared spectral window |w̃(f)|² (Burke et al., "Zurückbleiben bitte",
+  # Eq. 91), applied entry-wise to the 3×3 XYZ cross-spectral matrix. With
+  # `enabled: false` the untapered covariance is used, as before.
+  # ── Conditioning response (filter + decimation) ───────────────────────────────
+  # MojitoProcessor high-passes (or band-passes) the record with a zero-phase
+  # Butterworth filter and may decimate it with a Kaiser-windowed FIR before
+  # segmenting and tapering. Both multiply the covariance by a known factor
+  # R(f) = |H_bw|⁴ |H_fir|², and the decimation folds the power above the new
+  # Nyquist frequency back into the band. With `enabled: true` both are read
+  # from /pipeline_params of the data file and folded into the model (no
+  # per-call cost); the aliased power uses the fitted splines where its source
+  # frequency lies inside the knot range and the parametric seed shape beyond
+  # the upper ghost knot.
+  conditioning_response:
+    enabled: true
+
+  windowed_covariance:
+    enabled: true          # model E[d d†] with the taper-convolved covariance
+    method: "patches"      # "patches": exact convolution only where leakage
+                           #            reshapes the covariance (TDI nulls, low
+                           #            band edge), mean(w²)·C elsewhere (default)
+                           # "exact":   per-call FFT convolution everywhere
+                           #            (the oracle, ~4x slower per call)
+    patch_tol: 1.0e-5      # relative deviation from mean(w²)·C above which a
+                           # bin is convolved exactly (method "patches")
+    kernel_tol: 1.0e-10    # two-sided tail mass of |w̃|² neglected beyond the guard band
+    window_kwargs: null    # override, e.g. {window: tukey, alpha: 0.025}; null = read the
+                           # window record from the processed HDF5 (/pipeline_params/window)
 
