@@ -50,10 +50,6 @@ modelled:
   # Controls which frequency bins are excluded from the Whittle likelihood.                                                                                                  
   # Bins near TDI-2 PSD/CSD nulls are masked to avoid near-singular covariances.    
   mask:
-    enabled:              false  # not needed with the windowed covariance and the
-                                 # averaged geometry below: the residuals through
-                                 # the nulls are consistent and those bins carry
-                                 # ~1% of the information on any knot
     n_buffer:             100    # bins masked either side of each null centre                                                                                               
     min_null_depth:       100.0  # auto-PSD null detection threshold (ratio)                                                                                                 
     min_null_depth_cross: 10.0   # cross-PSD null detection threshold (ratio)                                                                                                
@@ -63,32 +59,3 @@ modelled:
 
 
                   
-
-  # ── Conditioning response (filter + decimation) ───────────────────────────────
-  # The Butterworth filter and the Kaiser-FIR decimation recorded in
-  # /pipeline_params multiply the covariance by R(f) = |H_bw|⁴ |H_fir|² and fold
-  # the power above the new Nyquist frequency into the band. Both are modelled
-  # at no per-call cost; `false` fits the data as if they were unconditioned.
-  conditioning_response:
-    enabled: true
-
-  # ── Windowed (taper-convolved) covariance ─────────────────────────────────────
-  # The processed segments are Tukey-tapered before the FFT. With `enabled: true`
-  # the likelihood models each bin with the exact taper-convolved covariance
-  # (Burke et al., Eq. 91) instead of the untapered one; `false` recovers the
-  # previous behaviour. The window is read from /pipeline_params/window in the
-  # data file unless `window_kwargs` is set.
-  windowed_covariance:
-    enabled: true
-    method: "patches"      # "patches" (fast, default) or "exact" (oracle)
-    patch_tol: 1.0e-5
-    kernel_tol: 1.0e-10
-    window_kwargs: null    # e.g. {window: tukey, alpha: 0.025}
-
-
-  # ── Geometry ──────────────────────────────────────────────────────────────────
-  # Average the frozen TDI kernels over this many light-travel-time epochs
-  # across the segment (the arms drift by ~5e-4 in 7 days, moving the nulls by
-  # tens of bins). 1 = geometry at the segment start only.
-  geometry:
-    n_ltt_epochs: 8

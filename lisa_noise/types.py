@@ -46,14 +46,6 @@ class SegmentData:
         Segment start epoch (TCB seconds).
     ltts
         Light-travel-time structure required by the noise model.
-    window_kwargs
-        Taper applied to the time series before the FFT, as recorded by the
-        processing step (e.g. ``{"window": "tukey", "alpha": 0.025}``), or
-        ``None`` when the data file carries no window record.
-    processing_kwargs
-        Filter and decimation settings recorded by the processing step, as
-        returned by :func:`lisa_noise.modelled.response.read_processing_kwargs`
-        (``fs_in``, ``fs_out``, ``filter``, ``downsample``), or ``None``.
     """
 
     segment_idx: int
@@ -64,8 +56,6 @@ class SegmentData:
     delta_t: float
     t0: float
     ltts: Any
-    window_kwargs: dict[str, Any] | None = None
-    processing_kwargs: dict[str, Any] | None = None
 
 
 @dataclass
