@@ -32,9 +32,29 @@ def _jax_objective(log_likelihood_fn: Callable) -> Callable:
     jax.config.update("jax_enable_x64", True)
     vg = jax.value_and_grad(lambda p: -log_likelihood_fn(p))
 
+    # L-BFGS-B's first trial step is the unit-Hessian Cauchy point, which for
+    # a gradient of order 1e5 lands on a corner of the prior box. Out there the
+    # likelihood is not finite (it returns its -1e300 fallback, with a zero
+    # gradient), and a value that far above the start makes the line search's
+    # interpolation collapse: it returns the starting point and L-BFGS-B
+    # reports convergence after one iteration. The objective therefore
+    # remembers the last finite point and, where the likelihood is not finite,
+    # continues linearly from it at its gradient magnitude, which is enough for
+    # the line search to backtrack into the finite region.
+    last: dict = {}
+
     def objective(x: np.ndarray) -> tuple:
         v, g = vg(jnp.asarray(x, dtype=jnp.float64))
-        return float(v), np.asarray(g, dtype=np.float64)
+        v, g = float(v), np.asarray(g, dtype=np.float64)
+        if np.isfinite(v) and v < 1e299 and np.all(np.isfinite(g)):
+            last["x"], last["v"], last["g"] = np.array(x, dtype=np.float64), v, g
+            return v, g
+        if not last:
+            return 1e30, np.zeros_like(g)
+        d = np.asarray(x, dtype=np.float64) - last["x"]
+        r = float(np.linalg.norm(d))
+        k = float(np.linalg.norm(last["g"]))
+        return last["v"] + k * r, k * d / max(r, 1e-300)
 
     return objective
 

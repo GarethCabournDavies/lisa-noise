@@ -3,8 +3,16 @@
 
 from lisa_noise.diagnostics.verify import (
     SegmentVerification,
-    verify_segment,
     plot_verification,
+    verify_segment,
+    whitened_residual,
+    whiteness_summary,
 )
 
-__all__ = ["SegmentVerification", "verify_segment", "plot_verification"]
+__all__ = [
+    "SegmentVerification",
+    "verify_segment",
+    "plot_verification",
+    "whitened_residual",
+    "whiteness_summary",
+]

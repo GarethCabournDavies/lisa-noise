@@ -67,6 +67,21 @@ def main() -> None:
     print(f"Segment:      {v.segment_idx}")
     print(f"Science band: {v.science_band[0]:.2e} – {v.science_band[1]:.2e} Hz")
     print(f"Science bins: {len(v.freq)}")
+    if v.whiteness is not None:
+        w = v.whiteness
+        print(
+            "Whitened residual q_j against Gamma(3, 1): "
+            f"mean {w['mean']:.4f} ± {w['std_error']:.4f} (expect 3), "
+            f"variance {w['var']:.3f} (expect 3), KS p = {w['ks_p']:.3f}, "
+            f"P(q > 10) = {100 * w['frac_above_10']:.2f}% "
+            f"(expect {100 * w['frac_above_10_expected']:.2f}%), "
+            f"lag-1 autocorrelation {w['autocorr_lag1']:+.3f}"
+        )
+        print(f"  {'band [Hz]':>22s} {'n':>6s} {'mean':>7s} {'std err':>8s}")
+        for b in w["bands"]:
+            print(
+                f"  {b['lo']:.1e} – {b['hi']:.1e} {b['n']:6d} {b['mean']:7.3f} {b['std_error']:8.3f}"
+            )
 
     fig = plot_verification(v)
     if args.output:

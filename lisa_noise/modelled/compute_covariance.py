@@ -33,7 +33,7 @@ from lisa_noise.modelled.window import (
 from lisa_noise.spline import eval_spline_from_basis, spline_basis
 
 if TYPE_CHECKING:
-    from lisa_noise.types import PipelineResult
+    from lisa_noise.types import PipelineResult, SegmentData
 
 _LOG10 = math.log(10.0)  # precomputed scalar, avoids repeated math.log calls
 
@@ -1179,19 +1179,7 @@ def model_from_result(
         Model bound to ``frequency``; evaluate with ``model(frequency, params)``.
     """
     frequency = np.asarray(frequency)
-    knot_data = result.extras["knots"]
-    knots = {
-        "tma": {
-            "freq": np.asarray(knot_data["tma_freq"]),
-            "log10_value": np.asarray(knot_data["tma_log10_value"]),
-            "ghost_mask": np.asarray(knot_data["tma_ghost_mask"]).astype(bool),
-        },
-        "oms": {
-            "freq": np.asarray(knot_data["oms_freq"]),
-            "log10_value": np.asarray(knot_data["oms_log10_value"]),
-            "ghost_mask": np.asarray(knot_data["oms_ghost_mask"]).astype(bool),
-        },
-    }
+    knots = _knots_from_result(result)
 
     # Wrap the stored (constant-in-time) LTT scalars in a minimal metadata dict.
     # _interpolate_ltts needs >= 2 points; duplicating the value at two bracketing
@@ -1259,6 +1247,82 @@ def model_from_result(
         response=response,
         **geometry_kwargs,
     )
+
+
+def _knots_from_result(result: PipelineResult) -> dict:
+    """The knot layout stored with a modelled result, as ``build_knots`` returns it."""
+    knot_data = result.extras["knots"]
+    return {
+        comp: {
+            "freq": np.asarray(knot_data[f"{comp}_freq"]),
+            "log10_value": np.asarray(knot_data[f"{comp}_log10_value"]),
+            "ghost_mask": np.asarray(knot_data[f"{comp}_ghost_mask"]).astype(bool),
+        }
+        for comp in ("tma", "oms")
+    }
+
+
+def conditioned_covariance_for_segment(
+    result: PipelineResult,
+    segment: SegmentData,
+    n_ltt_epochs: int | None = None,
+    method: str = "patches",
+) -> np.ndarray:
+    """The fitted noise re-conditioned for another processed segment.
+
+    Takes the spectra of a fit (the knot values of ``result``) and builds the
+    data model ``k * (R C + A)`` of a *different* conditioned segment: the
+    kernels from that segment's own light travel times, the response ``R`` and
+    the aliased power ``A`` from its conditioning record, and the taper kernel
+    ``k`` from its window, length and cadence. This is how a downstream
+    analysis that conditions its own data obtains the covariance of what it
+    analyses without redoing the noise fit.
+
+    Parameters
+    ----------
+    result : PipelineResult
+        A ``modelled`` result, typically the segment nearest in time.
+    segment : SegmentData
+        The target segment as :func:`lisa_noise.io.read.load_segment` returns
+        it: its science-band frequency grid, light travel times, window record
+        and conditioning record.
+    n_ltt_epochs : int, optional
+        Epochs over which the kernels are averaged across the target segment;
+        default: what the fit used.
+    method : str, optional
+        Windowed-covariance evaluation method (see :class:`TDI2NoiseModel`).
+
+    Returns
+    -------
+    (Nf, 3, 3) complex ndarray
+        The data model of the target segment at the fitted parameters, on
+        ``segment.freq``.
+    """
+    if segment.window_kwargs is None:
+        raise ValueError("The target segment carries no window record.")
+    knots = _knots_from_result(result)
+    n_epochs = int(n_ltt_epochs or result.geometry.get("n_ltt_epochs", 1) or 1)
+    window = build_window(
+        segment.window_kwargs["window"],
+        int(segment.n_samples),
+        segment.window_kwargs.get("alpha"),
+    )
+    model = TDI2NoiseModel(
+        segment.freq,
+        segment.ltts,
+        knots,
+        t0=float(segment.t0),
+        window=window,
+        delta_t=float(segment.delta_t),
+        duration=float(segment.n_samples * segment.delta_t),
+        n_ltt_epochs=n_epochs,
+        method=method,
+        response=(
+            dict(segment.processing_kwargs) if segment.processing_kwargs else None
+        ),
+    )
+    params = np.array([result.mle[name] for name in result.param_names])
+    return np.asarray(model(segment.freq, params))
 
 
 def _response_from_extras(result: PipelineResult) -> dict[str, Any] | None:

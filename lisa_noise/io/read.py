@@ -197,11 +197,30 @@ def read_inference_result(path: str) -> PipelineResult:
         return _read_result_group(f, _decode(f.attrs["schema_version"]))
 
 
+def _select_segment(f: "h5py.File", time: float) -> str:
+    """Name of the segment to use for epoch ``time``.
+
+    The segment whose interval ``[t0, t0 + duration)`` contains ``time`` if one
+    does; otherwise the segment whose midpoint is nearest. Segments written
+    without a ``duration`` attribute are compared by ``t0`` alone.
+    """
+    names = list(f.keys())
+    t0s = np.array([f[n]["geometry"].attrs["t0"] for n in names], dtype=float)
+    durs = np.array(
+        [f[n]["geometry"].attrs.get("duration", np.nan) for n in names], dtype=float
+    )
+    inside = (time >= t0s) & (time < t0s + durs)
+    if inside.any():
+        return names[int(np.flatnonzero(inside)[0])]
+    mid = np.where(np.isfinite(durs), t0s + 0.5 * durs, t0s)
+    return names[int(np.argmin(np.abs(mid - time)))]
+
+
 def get_XYZ_cov(path: str, frequency: np.ndarray, time: float) -> np.ndarray:
     """Reconstruct the XYZ noise covariance from a pipeline output file.
 
-    Reads a combined (collected) output file, selects the segment whose stored
-    ``t0`` is nearest ``time``, and rebuilds the covariance from the best-fit
+    Reads a combined (collected) output file, selects the segment that
+    contains ``time`` (else the one with the nearest midpoint), and rebuilds the covariance from the best-fit
     parameters using whichever model was fit (recorded in the file).
 
     Parameters
@@ -212,8 +231,8 @@ def get_XYZ_cov(path: str, frequency: np.ndarray, time: float) -> np.ndarray:
     frequency : (Nf,) ndarray
         Frequency grid in Hz at which to evaluate the covariance.
     time : float
-        Requested TCB epoch in seconds. The segment with the nearest stored
-        ``t0`` is used.
+        Requested TCB epoch in seconds. The segment containing it is used,
+        or, if none does, the one whose midpoint is nearest.
 
     Returns
     -------
@@ -223,10 +242,7 @@ def get_XYZ_cov(path: str, frequency: np.ndarray, time: float) -> np.ndarray:
     frequency = np.asarray(frequency)
     with h5py.File(path, "r") as f:
         schema_version = _decode(f.attrs["schema_version"])
-        seg_names = list(f.keys())
-        t0s = np.array([f[name]["geometry"].attrs["t0"] for name in seg_names])
-        nearest = seg_names[int(np.argmin(np.abs(t0s - time)))]
-        result = _read_result_group(f[nearest], schema_version)
+        result = _read_result_group(f[_select_segment(f, time)], schema_version)
 
     if result.model_name == "modelled":
         from lisa_noise.modelled.compute_covariance import covariance_from_result
@@ -239,3 +255,78 @@ def get_XYZ_cov(path: str, frequency: np.ndarray, time: float) -> np.ndarray:
     raise NotImplementedError(
         f"No covariance reconstructor for model {result.model_name!r}."
     )
+
+
+def get_XYZ_data_cov(
+    path: str,
+    time: float,
+    data_file: str | None = None,
+    segment: int | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The covariance of conditioned data, from the fit of the segment at ``time``.
+
+    Where :func:`get_XYZ_cov` returns the instrument covariance ``C(f)`` on any
+    frequency grid, this returns a data model, ``C_data = k * (R C + A)``: the
+    filter response, the aliased power and the taper convolution of a
+    conditioning, applied to the fitted spectra. Without ``data_file`` it is
+    the model the segment was fitted with, i.e. the covariance of the tapered
+    segment in the processed file the fit was made on, and it lives on that
+    segment's own DFT grid, which is returned with it. With ``data_file`` and
+    ``segment`` it is the covariance of that segment of *another* processed
+    file, rebuilt from its own light travel times, conditioning record and
+    window (:func:`lisa_noise.modelled.compute_covariance.conditioned_covariance_for_segment`),
+    which is how an analysis that conditions its own data obtains the
+    covariance of what it analyses. In both cases the signal templates of the
+    analysis must be passed through the same conditioning.
+
+    Parameters
+    ----------
+    path : str
+        Path to a combined HDF5 file written by
+        :func:`lisa_noise.io.write.collect_segments`.
+    time : float
+        Requested TCB epoch in seconds. The fit of the segment containing it
+        is used, or, if none does, of the one whose midpoint is nearest.
+    data_file : str, optional
+        Another processed (MojitoProcessor) file to condition the fit for.
+    segment : int, optional
+        The segment of ``data_file`` to use; required with ``data_file``.
+
+    Returns
+    -------
+    freq : (Nf,) ndarray
+        The science-band slice of ``np.fft.rfftfreq(N, delta_t)`` of the segment.
+    cov : (Nf, 3, 3) complex ndarray
+        ``C_data`` at those frequencies, in the convention of ``get_XYZ_cov``.
+    """
+    with h5py.File(path, "r") as f:
+        schema_version = _decode(f.attrs["schema_version"])
+        result = _read_result_group(f[_select_segment(f, time)], schema_version)
+
+    if result.model_name != "modelled":
+        raise NotImplementedError(
+            f"No data-model reconstructor for model {result.model_name!r}."
+        )
+    if data_file is not None:
+        if segment is None:
+            raise ValueError("`segment` is required with `data_file`.")
+        from lisa_noise.modelled.compute_covariance import (
+            conditioned_covariance_for_segment,
+        )
+
+        seg = load_segment(str(data_file), int(segment), tuple(result.science_band))
+        return seg.freq, conditioned_covariance_for_segment(result, seg)
+    win = (result.extras or {}).get("window") or {}
+    if not win.get("enabled"):
+        raise ValueError(
+            "This result was not fit with the windowed covariance; the data model "
+            "is not defined. Use get_XYZ_cov for the instrument covariance."
+        )
+    n_samples, delta_t = int(win["n_samples"]), float(win["delta_t"])
+    freq = np.fft.rfftfreq(n_samples, delta_t)
+    f_min, f_max = result.science_band
+    freq = freq[(freq >= f_min) & (freq <= f_max)]
+
+    from lisa_noise.modelled.compute_covariance import covariance_from_result
+
+    return freq, covariance_from_result(result, freq, windowed=True)

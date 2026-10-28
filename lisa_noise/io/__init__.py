@@ -2,6 +2,7 @@
 from lisa_noise.io.read import (
     count_segments,
     get_XYZ_cov,
+    get_XYZ_data_cov,
     load_segment,
     read_inference_result,
 )
@@ -10,6 +11,7 @@ from lisa_noise.io.write import collect_segments, write_inference_result
 __all__ = [
     "count_segments",
     "get_XYZ_cov",
+    "get_XYZ_data_cov",
     "load_segment",
     "read_inference_result",
     "collect_segments",

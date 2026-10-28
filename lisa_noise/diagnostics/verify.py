@@ -3,10 +3,15 @@ from dataclasses import dataclass
 import numpy as np
 
 from lisa_noise.io.read import read_inference_result
+from lisa_noise.linalg import _inverse_and_logdet_3x3
 from lisa_noise.modelled.compute_covariance import (
     covariance_from_result,
     model_from_result,
 )
+
+# Edges of the bands over which the whitened residual is averaged (Hz), clipped
+# to the science band of the result.
+WHITENESS_BAND_EDGES = (1e-4, 1e-3, 1e-2, 3e-2, 5e-2, 6e-2, 7e-2, 8e-2, 9e-2, 1e-1)
 
 
 @dataclass
@@ -28,6 +33,16 @@ class SegmentVerification:
     expectation of the periodogram of the tapered data — while ``model_*``
     remain the untapered instrument PSD. The credible band then refers to the
     windowed model.
+
+    ``whitened`` is the whitened residual ``q_j = (2 dt / N) d_j† C_j⁻¹ d_j``
+    of every science-band bin, with ``C`` the covariance the data were fit
+    with (the windowed one for a windowed fit). Under a correct covariance the
+    three whitened channels are independent unit complex Gaussians, so ``q_j``
+    follows a Gamma(3, 1) law: mean 3, variance 3, ``P(q > 10) = 0.28 %``.
+    ``whiteness`` summarises the test: the whole-band mean and variance, the
+    Kolmogorov–Smirnov statistic and p-value against Gamma(3, 1), the fraction
+    of bins above 10, the lag-1 autocorrelation of ``q_j`` across bins, and one
+    row per band with its mean and standard error ``sqrt(3 / n)``.
     """
 
     segment_idx: int
@@ -44,6 +59,8 @@ class SegmentVerification:
     credible_level: float | None = None
     model_windowed_xyz: np.ndarray | None = None  # (Nf, 3)
     model_windowed_aet: np.ndarray | None = None  # (Nf, 3)
+    whitened: np.ndarray | None = None  # (Nf,)
+    whiteness: dict | None = None
 
 
 def _diag(cov: np.ndarray) -> np.ndarray:
@@ -60,6 +77,51 @@ def _interp_l1(
         for j in range(3):
             out[:, i, j] = np.interp(freq_sci, freq_full, cov_day[:, i, j] * scale)
     return out
+
+
+def whitened_residual(
+    data: np.ndarray, cov: np.ndarray, n_samples: int, delta_t: float
+) -> np.ndarray:
+    """``q_j = (2 dt / N) d_j† C_j⁻¹ d_j`` for ``data`` (Nf, 3) and ``cov`` (Nf, 3, 3)."""
+    inv, _ = _inverse_and_logdet_3x3(np.asarray(cov), np)
+    return (2.0 * delta_t / n_samples) * np.real(
+        np.einsum("fi,fij,fj->f", np.conj(data), inv, data)
+    )
+
+
+def whiteness_summary(
+    freq: np.ndarray, q: np.ndarray, band_edges=WHITENESS_BAND_EDGES
+) -> dict:
+    """Test ``q`` against the Gamma(3, 1) law it follows under a correct covariance."""
+    from scipy import stats
+
+    ks = stats.kstest(q, "gamma", args=(3.0,))
+    dq = q - q.mean()
+    bands = []
+    for lo, hi in zip(band_edges[:-1], band_edges[1:]):
+        sel = (freq >= lo) & (freq < hi)
+        if sel.sum() >= 2:
+            bands.append(
+                {
+                    "lo": float(lo),
+                    "hi": float(hi),
+                    "n": int(sel.sum()),
+                    "mean": float(q[sel].mean()),
+                    "std_error": float(np.sqrt(3.0 / sel.sum())),
+                }
+            )
+    return {
+        "n": int(q.size),
+        "mean": float(q.mean()),
+        "std_error": float(np.sqrt(3.0 / q.size)),
+        "var": float(q.var()),
+        "ks_stat": float(ks.statistic),
+        "ks_p": float(ks.pvalue),
+        "frac_above_10": float(np.mean(q > 10.0)),
+        "frac_above_10_expected": float(stats.gamma.sf(10.0, 3.0)),
+        "autocorr_lag1": float(np.mean(dq[:-1] * dq[1:]) / dq.var()),
+        "bands": bands,
+    }
 
 
 def _windowed_fit(result) -> bool:
@@ -167,10 +229,16 @@ def verify_segment(
     # Taper-convolved model when the fit used it: what the periodogram of the
     # tapered data is expected to look like, leakage through the nulls included.
     model_w_xyz = model_w_aet = None
+    C_fit = C_mle
     if _windowed_fit(result):
         C_w = np.asarray(covariance_from_result(result, freq_sci, windowed=True))
         model_w_xyz = _diag(C_w)
         model_w_aet = _diag(U_AET @ C_w @ U_AET.T)
+        C_fit = C_w
+
+    # Whiteness: the residual against the covariance the data were fit with.
+    q = whitened_residual(data_xyz, C_fit, N, dt)
+    whiteness = whiteness_summary(freq_sci, q)
 
     # Posterior credible band, when the result carries samples (sampler runs).
     band_xyz = band_aet = level = None
@@ -205,14 +273,31 @@ def verify_segment(
         credible_level=level,
         model_windowed_xyz=model_w_xyz,
         model_windowed_aet=model_w_aet,
+        whitened=q,
+        whiteness=whiteness,
     )
 
 
 def plot_verification(v: SegmentVerification):
-    """Render the 3×2 (XYZ | AET) comparison figure and return the ``Figure``."""
+    """Render the comparison figure and return the ``Figure``.
+
+    Three rows of spectra (XYZ | AET) and, when the verification carries the
+    whitened residual, a fourth row with the whiteness test: the distribution
+    of ``q_j`` against the Gamma(3, 1) law on the left, its band means with
+    their standard errors against the expectation of 3 on the right.
+    """
     import matplotlib.pyplot as plt
 
-    fig, axes = plt.subplots(3, 2, figsize=(14, 10), sharex=True)
+    has_white = v.whitened is not None
+    n_rows = 4 if has_white else 3
+    fig = plt.figure(figsize=(14, 3.4 * n_rows))
+    gs = fig.add_gridspec(n_rows, 2, hspace=0.3, wspace=0.2)
+    axes = np.empty((3, 2), dtype=object)
+    for row in range(3):
+        for col in range(2):
+            axes[row, col] = fig.add_subplot(
+                gs[row, col], sharex=axes[0, 0] if (row, col) != (0, 0) else None
+            )
     fig.suptitle(
         f"Segment {v.segment_idx} — model covariance vs L1 estimate & periodogram",
         fontsize=13,
@@ -287,5 +372,48 @@ def plot_verification(v: SegmentVerification):
         axes[-1, col].set_xlabel("Frequency [Hz]")
     axes[0, 0].legend(fontsize=8, loc="upper right")
 
-    fig.tight_layout()
+    if has_white:
+        from scipy import stats
+
+        w = v.whiteness
+        ax = fig.add_subplot(gs[3, 0])
+        q = v.whitened
+        edges = np.linspace(0.0, max(20.0, np.percentile(q, 99.9)), 120)
+        ax.hist(
+            q, bins=edges, density=True, color="0.75", label="whitened residual $q_j$"
+        )
+        qq = np.linspace(edges[0], edges[-1], 400)
+        ax.plot(qq, stats.gamma.pdf(qq, 3.0), color="C3", lw=1.5, label="Gamma(3, 1)")
+        ax.set_yscale("log")
+        ax.set_ylim(1e-6, 1.0)
+        ax.set_xlabel("$q_j$")
+        ax.set_ylabel("density")
+        ax.set_title(
+            f"whiteness: mean {w['mean']:.4f} ± {w['std_error']:.4f} (expect 3), "
+            f"var {w['var']:.2f} (expect 3), KS p = {w['ks_p']:.2f}",
+            fontsize=10,
+        )
+        ax.legend(fontsize=8)
+        ax.grid(True, alpha=0.3)
+
+        ax = fig.add_subplot(gs[3, 1])
+        centres = [np.sqrt(b["lo"] * b["hi"]) for b in w["bands"]]
+        ax.errorbar(
+            centres,
+            [b["mean"] for b in w["bands"]],
+            yerr=[b["std_error"] for b in w["bands"]],
+            fmt="o",
+            color="C0",
+            capsize=3,
+            label="band mean of $q_j$ ± $\\sqrt{3/n}$",
+        )
+        ax.axhline(3.0, color="C3", lw=1.2, label="expectation, 3")
+        ax.set_xscale("log")
+        ax.set_xlim(v.science_band)
+        ax.set_xlabel("Frequency [Hz]")
+        ax.set_ylabel("mean $q_j$")
+        ax.set_title("band means of the whitened residual", fontsize=10)
+        ax.legend(fontsize=8)
+        ax.grid(True, which="both", alpha=0.3)
+
     return fig
