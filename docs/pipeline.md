@@ -1,5 +1,15 @@
 # Running the pipeline
 
+## Overview
+
+`lisa-noise` takes the processed file written by MojitoProcessor and a YAML
+configuration, fits the two single-link noise spectra of every segment, and
+returns a file from which the XYZ noise covariance can be rebuilt on any
+frequency grid. One job per segment; `collect` merges them.
+
+![Inputs, stages and outputs of lisa-noise](pipeline.svg)
+
+
 ## Submit to HTCondor
 
 ```bash
