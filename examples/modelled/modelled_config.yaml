@@ -77,7 +77,7 @@ modelled:
   # the likelihood models each bin with the exact taper-convolved covariance
   # (Burke et al., Eq. 91) instead of the untapered one; `false` recovers the
   # previous behaviour. The window is read from /pipeline_params/window in the
-  # data file unless `window_kwargs` is set.
+  # data file; `window_kwargs` is only for a file that records none.
   windowed_covariance:
     enabled: true
     method: "patches"      # "patches" (fast, default) or "exact" (oracle)

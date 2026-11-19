@@ -128,8 +128,8 @@ def whiteness_summary(
 
 def _windowed_fit(result) -> bool:
     """Whether the result was fit with the taper-convolved covariance."""
-    win = result.extras.get("window") if result.extras else None
-    return bool(win and win.get("enabled"))
+    settings = (result.extras or {}).get("data_model") or {}
+    return bool(settings.get("taper"))
 
 
 def _posterior_band(

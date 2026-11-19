@@ -266,7 +266,7 @@ class TestBuildCondor:
 class TestPipelineDispatch:
     def test_modelled_returns_modelled_pipeline(self, cfg_path):
         from lisa_noise.config import load_config
-        from lisa_noise.pipeline.pipeline import ModelledPipeline, Pipeline
+        from lisa_noise.pipeline import ModelledPipeline, Pipeline
 
         pipe = Pipeline.from_config(load_config(cfg_path), segment_idx=0)
         assert isinstance(pipe, ModelledPipeline)

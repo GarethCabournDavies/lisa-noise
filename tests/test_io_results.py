@@ -44,7 +44,14 @@ def _free_params(knots_dict):
 
 
 def _make_result(
-    knots_dict, model, params, segment_idx, t0, window=None, geometry=None, ltts=None
+    knots_dict,
+    model,
+    params,
+    segment_idx,
+    t0,
+    data_model=None,
+    geometry=None,
+    ltts=None,
 ):
     """Build a modelled PipelineResult mirroring ModelledPipeline.setup_model/save."""
     tma, oms = knots_dict["tma"], knots_dict["oms"]
@@ -76,7 +83,7 @@ def _make_result(
                 "oms_log10_value": oms["log10_value"].tolist(),
                 "oms_ghost_mask": oms["ghost_mask"].astype(int).tolist(),
             },
-            "window": window or {"enabled": False},
+            "data_model": data_model or {},
         },
     )
 
@@ -143,52 +150,40 @@ def test_get_XYZ_cov_picks_nearest_t0(tmp_path, freq, knots_dict, mock_data):
 
 
 def test_windowed_result_roundtrip(tmp_path, mock_data):
-    """The window record persists, get_XYZ_cov stays untapered, and the
+    """The data-model settings persist, get_XYZ_cov stays untapered, and the
     taper-convolved model can be rebuilt from the file alone."""
     from lisa_noise.modelled.compute_covariance import data_covariance_from_result
-    from lisa_noise.modelled.window import build_window
 
     n_samples, delta_t = 2**16, 0.25
     freq_full = np.fft.rfftfreq(n_samples, delta_t)
     freq = freq_full[(freq_full >= 1e-3) & (freq_full <= 1e-1)]
     knots_dict = build_knots(freq, science_band=(1e-3, 1e-1))
     params = _free_params(knots_dict)
-    window_kwargs = {"window": "tukey", "alpha": 0.2}
-    window_extras = {
-        "enabled": True,
-        "window": "tukey",
-        "alpha": 0.2,
+    settings = {
+        "instru_cfg": {"testmass_asds": 3.0e-15},
+        "processing": None,
+        "taper": {"window": "tukey", "alpha": 0.2},
         "n_samples": n_samples,
         "delta_t": delta_t,
         "method": "patches",
         "patch_tol": 1e-6,
         "kernel_tol": 1e-10,
-        "instru_cfg": {"testmass_asds": 3.0e-15},
     }
     ltts = ltts_at_epochs(mock_data, 0.0)
     instrument = TDI2NoiseModel(freq, ltts, knots_dict)
-    model = build_data_model(
-        freq,
-        ltts,
-        knots_dict,
-        window=build_window(window_kwargs["window"], n_samples, window_kwargs["alpha"]),
-        delta_t=delta_t,
-        method="patches",
-        patch_tol=1e-6,
-        instru_cfg={"testmass_asds": 3.0e-15},
-    )
+    model = build_data_model(freq, ltts, knots_dict, **settings)
     result = _make_result(
-        knots_dict, model, params, 0, 0.0, window=window_extras, ltts=ltts
+        knots_dict, model, params, 0, 0.0, data_model=settings, ltts=ltts
     )
 
     out_dir = tmp_path / "run"
     out_dir.mkdir()
     write_inference_result(str(out_dir / "segment_0.h5"), result)
     loaded = read_inference_result(str(out_dir / "segment_0.h5"))
-    assert loaded.extras["window"]["enabled"]
-    assert loaded.extras["window"]["window"] == "tukey"
-    assert float(loaded.extras["window"]["alpha"]) == 0.2
-    assert loaded.extras["window"]["instru_cfg"]["testmass_asds"] == 3.0e-15
+    stored = loaded.extras["data_model"]
+    assert stored["taper"] == {"window": "tukey", "alpha": 0.2}
+    assert stored["processing"] is None
+    assert stored["instru_cfg"]["testmass_asds"] == 3.0e-15
 
     combined = tmp_path / "combined.h5"
     collect_segments(str(out_dir), str(combined))
@@ -199,6 +194,13 @@ def test_windowed_result_roundtrip(tmp_path, mock_data):
 
     C_w = data_covariance_from_result(loaded, freq)
     np.testing.assert_allclose(C_w, model(freq, params), rtol=1e-10, atol=1e-30)
+
+    # get_XYZ_data_cov rebuilds the same model on the segment's own grid
+    from lisa_noise.io.read import get_XYZ_data_cov
+
+    f_band, C_band = get_XYZ_data_cov(str(combined), time=0.0)
+    expected = build_data_model(f_band, ltts, knots_dict, **settings)(f_band, params)
+    np.testing.assert_allclose(C_band, expected, rtol=1e-10, atol=1e-30)
 
     # A result fit without the window cannot be rebuilt as windowed.
     plain = _make_result(knots_dict, model, params, 1, 0.0, ltts=ltts)

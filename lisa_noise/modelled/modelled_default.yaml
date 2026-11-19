@@ -81,6 +81,6 @@ modelled:
     patch_tol: 1.0e-5      # relative deviation from mean(w²)·C above which a
                            # bin is convolved exactly (method "patches")
     kernel_tol: 1.0e-10    # two-sided tail mass of |w̃|² neglected beyond the guard band
-    window_kwargs: null    # override, e.g. {window: tukey, alpha: 0.025}; null = read the
-                           # window record from the processed HDF5 (/pipeline_params/window)
+    window_kwargs: null    # only for a data file with no /pipeline_params/window record,
+                           # e.g. {window: tukey, alpha: 0.025}; an error if it differs from the file's record
 

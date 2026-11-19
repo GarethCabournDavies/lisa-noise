@@ -349,7 +349,8 @@ def build_data_model(
     *,
     instru_cfg: dict | None = None,
     processing: dict[str, Any] | None = None,
-    window: np.ndarray | None = None,
+    taper: dict[str, Any] | None = None,
+    n_samples: int | None = None,
     delta_t: float | None = None,
     method: str = "patches",
     patch_tol: float = 1e-5,
@@ -357,32 +358,35 @@ def build_data_model(
 ) -> Any:
     """The covariance model of the data: instrument, conditioning, taper.
 
-    Without ``processing`` and ``window`` this is the bare
-    :class:`TDI2NoiseModel`. ``processing`` (the conditioning record of the
-    data file) wraps it in a
-    :class:`~lisa_noise.modelled.response.ConditionedModel`; ``window`` (the
-    time-domain taper, with ``delta_t``) wraps the result in a
-    :class:`~lisa_noise.modelled.window.WindowedModel`, whose remaining
-    arguments are ``method``, ``patch_tol`` and ``kernel_tol``.
-    """
+    The keyword arguments are plain settings, so the same dictionary builds
+    the model for a fit and is stored with the result to rebuild it.
 
+    Parameters
+    ----------
+    instru_cfg : dict, optional
+        Instrument settings for :class:`TDI2NoiseModel`.
+    processing : dict, optional
+        Filter and decimation applied to the data
+        (:func:`lisa_noise.io.read.read_processing_kwargs`); adds a
+        :class:`~lisa_noise.modelled.response.ConditionedModel`.
+    taper : dict, optional
+        ``window`` name and ``alpha`` of the taper applied to the data; adds a
+        :class:`~lisa_noise.modelled.window.WindowedModel`. Needs
+        ``n_samples`` and ``delta_t`` of the segment.
+    method, patch_tol, kernel_tol
+        Options of the :class:`~lisa_noise.modelled.window.WindowedModel`.
+    """
     make = partial(TDI2NoiseModel, ltts=ltts, knots=knots, xp=xp, instru_cfg=instru_cfg)
     if processing:
         make = partial(ConditionedModel, make, processing=processing, xp=xp)
-    if window is None:
+    if not taper:
         return make(freq)
-    if delta_t is None:
-        raise ValueError("delta_t is required with a window.")
+    if n_samples is None or delta_t is None:
+        raise ValueError("n_samples and delta_t are required with a taper.")
+    window = build_window(taper["window"], int(n_samples), taper.get("alpha"))
+    seeds = _region_seeds(knots)
     return WindowedModel(
-        make,
-        freq,
-        window,
-        delta_t,
-        _region_seeds(knots),
-        xp,
-        method,
-        patch_tol,
-        kernel_tol,
+        make, freq, window, float(delta_t), seeds, xp, method, patch_tol, kernel_tol
     )
 
 
@@ -411,38 +415,6 @@ def _knots_from_result(result: PipelineResult) -> dict:
     }
 
 
-def data_model_from_records(
-    freq: np.ndarray,
-    ltts: np.ndarray,
-    knots: dict,
-    window: dict | None = None,
-    response: dict | None = None,
-    xp: Any = np,
-) -> Any:
-    """Build the data model from the ``window`` / ``response`` records of a result.
-
-    The pipeline builds the model it fits with through this function too, so
-    what is stored in the output file is by construction what rebuilds it.
-    A record that is missing or has ``enabled`` false switches its layer off.
-    """
-    win = window if window and window.get("enabled") else None
-    resp = response if response and response.get("enabled") else None
-    kwargs: dict[str, Any] = {}
-    if resp is not None:
-        skip = ("enabled", "instru_cfg")
-        kwargs["processing"] = {k: v for k, v in resp.items() if k not in skip}
-    if win is not None:
-        kwargs.update(
-            window=build_window(win["window"], int(win["n_samples"]), win.get("alpha")),
-            delta_t=float(win["delta_t"]),
-            method=win["method"],
-            patch_tol=float(win["patch_tol"]),
-            kernel_tol=float(win["kernel_tol"]),
-        )
-    instru_cfg = dict((win or resp or {}).get("instru_cfg") or {}) or None
-    return build_data_model(freq, ltts, knots, xp, instru_cfg=instru_cfg, **kwargs)
-
-
 def _mle_params(result: PipelineResult) -> np.ndarray:
     """Best-fit parameters ordered as ``param_names`` (tma then oms)."""
     return np.array([result.mle[name] for name in result.param_names])
@@ -465,20 +437,19 @@ def data_model_from_result(result: PipelineResult, frequency: np.ndarray) -> Any
 
     ``frequency`` must be the science-band slice of the segment's rfft grid
     when the fit used the windowed covariance. Raises ``ValueError`` for a fit
-    made with neither a window nor a conditioning response.
+    made with neither a taper nor a conditioning response.
     """
-    model = data_model_from_records(
-        np.asarray(frequency),
-        result.geometry["ltts"],
-        _knots_from_result(result),
-        result.extras.get("window"),
-        result.extras.get("response"),
-    )
-    if isinstance(model, TDI2NoiseModel):
+    settings = result.extras.get("data_model") or {}
+    if not (settings.get("taper") or settings.get("processing")):
         raise ValueError(
             "This result was fit without the windowed covariance; nothing to rebuild."
         )
-    return model
+    return build_data_model(
+        np.asarray(frequency),
+        result.geometry["ltts"],
+        _knots_from_result(result),
+        **settings,
+    )
 
 
 def covariance_from_result(result: PipelineResult, frequency: np.ndarray) -> np.ndarray:
@@ -537,13 +508,11 @@ def conditioned_covariance_for_segment(
         segment.freq,
         ltts_at_epochs(segment.ltts, float(segment.t0), duration, n_epochs),
         _knots_from_result(result),
+        instru_cfg=(result.extras.get("data_model") or {}).get("instru_cfg"),
         processing=segment.processing_kwargs,
-        window=build_window(
-            segment.window_kwargs["window"],
-            int(segment.n_samples),
-            segment.window_kwargs.get("alpha"),
-        ),
-        delta_t=float(segment.delta_t),
+        taper=segment.window_kwargs,
+        n_samples=segment.n_samples,
+        delta_t=segment.delta_t,
         method=method,
     )
     return np.asarray(model(segment.freq, _mle_params(result)))

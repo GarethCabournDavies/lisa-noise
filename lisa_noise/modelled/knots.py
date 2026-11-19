@@ -156,3 +156,22 @@ def build_knots(freq, science_band=(1e-4, 1e-1), instru_cfg=None, n_oms_knots=8)
             "ghost_mask": ghost_oms,
         },
     }
+
+
+def knots_record(knots: dict) -> dict[str, list]:
+    """The knot layout as plain lists, for the result file."""
+    record = {}
+    for comp in ("tma", "oms"):
+        record[f"{comp}_freq"] = knots[comp]["freq"].tolist()
+        record[f"{comp}_log10_value"] = knots[comp]["log10_value"].tolist()
+        record[f"{comp}_ghost_mask"] = knots[comp]["ghost_mask"].astype(int).tolist()
+    return record
+
+
+def free_param_names(knots: dict) -> list[str]:
+    """Names of the free knot values, TMA then OMS."""
+    return [
+        f"{comp}_{i}"
+        for comp in ("tma", "oms")
+        for i in range(int((~knots[comp]["ghost_mask"]).sum()))
+    ]

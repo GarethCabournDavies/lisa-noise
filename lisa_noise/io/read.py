@@ -346,13 +346,13 @@ def get_XYZ_data_cov(
 
         seg = load_segment(str(data_file), int(segment), tuple(result.science_band))
         return seg.freq, conditioned_covariance_for_segment(result, seg)
-    win = (result.extras or {}).get("window") or {}
-    if not win.get("enabled"):
+    settings = (result.extras or {}).get("data_model") or {}
+    if not settings.get("taper"):
         raise ValueError(
             "This result was not fit with the windowed covariance; the data model "
             "is not defined. Use get_XYZ_cov for the instrument covariance."
         )
-    n_samples, delta_t = int(win["n_samples"]), float(win["delta_t"])
+    n_samples, delta_t = int(settings["n_samples"]), float(settings["delta_t"])
     freq = np.fft.rfftfreq(n_samples, delta_t)
     f_min, f_max = result.science_band
     freq = freq[(freq >= f_min) & (freq <= f_max)]

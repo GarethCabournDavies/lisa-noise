@@ -179,6 +179,9 @@ def const_ltts():
     }
 
 
+TUKEY = {"window": "tukey", "alpha": ALPHA}
+
+
 def _tukey(alpha=ALPHA):
     from scipy.signal.windows import tukey
 
@@ -193,7 +196,13 @@ class TestWindowedTDI2NoiseModel:
         )
 
         return build_data_model(
-            grid, ltts_at_epochs(ltts, 0.0), knots, xp, delta_t=DELTA_T, **kw
+            grid,
+            ltts_at_epochs(ltts, 0.0),
+            knots,
+            xp,
+            n_samples=N_SAMPLES,
+            delta_t=DELTA_T,
+            **kw,
         )
 
     @pytest.mark.parametrize("method", ["exact", "patches"])
@@ -202,7 +211,11 @@ class TestWindowedTDI2NoiseModel:
     ):
         plain = self._model(rfft_grid, const_ltts, rfft_knots)
         win = self._model(
-            rfft_grid, const_ltts, rfft_knots, window=np.ones(N_SAMPLES), method=method
+            rfft_grid,
+            const_ltts,
+            rfft_knots,
+            taper={"window": "rectangular"},
+            method=method,
         )
         from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
         from lisa_noise.modelled.window import WindowedModel, relative_deviation
@@ -222,9 +235,7 @@ class TestWindowedTDI2NoiseModel:
         self, method, rfft_grid, const_ltts, rfft_knots, rfft_x0
     ):
         plain = self._model(rfft_grid, const_ltts, rfft_knots)
-        win = self._model(
-            rfft_grid, const_ltts, rfft_knots, window=_tukey(), method=method
-        )
+        win = self._model(rfft_grid, const_ltts, rfft_knots, taper=TUKEY, method=method)
         lo, hi = win.info["i_lo"], win.info["i_hi"]
         np.testing.assert_allclose(
             win.inner(None, rfft_x0)[lo : hi + 1], plain(rfft_grid, rfft_x0), rtol=1e-12
@@ -235,7 +246,7 @@ class TestWindowedTDI2NoiseModel:
     ):
         plain = self._model(rfft_grid, const_ltts, rfft_knots)
         win = self._model(
-            rfft_grid, const_ltts, rfft_knots, window=_tukey(), method="exact"
+            rfft_grid, const_ltts, rfft_knots, taper=TUKEY, method="exact"
         )
         C0 = plain(rfft_grid, rfft_x0)
         Cw = win(rfft_grid, rfft_x0)
@@ -259,13 +270,13 @@ class TestWindowedTDI2NoiseModel:
         from lisa_noise.modelled.window import relative_deviation
 
         exact = self._model(
-            rfft_grid, const_ltts, rfft_knots, window=_tukey(), method="exact"
+            rfft_grid, const_ltts, rfft_knots, taper=TUKEY, method="exact"
         )
         patches = self._model(
             rfft_grid,
             const_ltts,
             rfft_knots,
-            window=_tukey(),
+            taper=TUKEY,
             method="patches",
             patch_tol=patch_tol,
         )
@@ -326,7 +337,7 @@ class TestWindowedTDI2NoiseModel:
         ltts = ltts_at_epochs(const_ltts, 0.0)
         C_wide = np.asarray(TDI2NoiseModel(wide, ltts, knots)(wide, params))
 
-        model = self._model(grid, const_ltts, knots, window=w, method=method)
+        model = self._model(grid, const_ltts, knots, taper=TUKEY, method=method)
         C_w = np.asarray(model(grid, params))
         # Probes at the band edges and in the interior, away from the TDI
         # nulls (there the reference sum, truncated at ±M, is the less accurate
@@ -408,11 +419,11 @@ class TestWindowedTDI2NoiseModel:
 
     def test_non_rfft_grid_raises(self, science_freq, const_ltts, knots_dict):
         with pytest.raises(ValueError, match="rfftfreq"):
-            self._model(science_freq, const_ltts, knots_dict, window=_tukey())
+            self._model(science_freq, const_ltts, knots_dict, taper=TUKEY)
         with pytest.raises(ValueError, match="delta_t"):
             from lisa_noise.modelled.compute_covariance import build_data_model
 
-            build_data_model(science_freq, np.full(6, 8.3), knots_dict, window=_tukey())
+            build_data_model(science_freq, np.full(6, 8.3), knots_dict, taper=TUKEY)
 
     @pytest.mark.parametrize("method", ["exact", "patches"])
     def test_jax_matches_numpy_under_jit_and_grad(
@@ -429,10 +440,10 @@ class TestWindowedTDI2NoiseModel:
             size=(len(rfft_grid), 3)
         )
         m_np = self._model(
-            rfft_grid, const_ltts, rfft_knots, window=_tukey(), method=method
+            rfft_grid, const_ltts, rfft_knots, taper=TUKEY, method=method
         )
         m_jx = self._model(
-            rfft_grid, const_ltts, rfft_knots, window=_tukey(), method=method, xp=jnp
+            rfft_grid, const_ltts, rfft_knots, taper=TUKEY, method=method, xp=jnp
         )
         ll_np = log_likelihood(rfft_x0, rfft_grid, data, m_np, N_SAMPLES, DELTA_T)
         ll_fn = jax.jit(

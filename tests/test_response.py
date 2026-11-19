@@ -19,7 +19,6 @@ from lisa_noise.modelled.response import (
     conditioning_response,
     decimation_taps,
 )
-from lisa_noise.modelled.window import build_window
 from lisa_noise.spline import eval_spline_from_basis
 
 FS_IN, FS_OUT = 4.0, 0.5  # decimate by 8
@@ -28,6 +27,7 @@ N_OUT, DT_OUT = 2**14, 1.0 / FS_OUT  # one segment on the decimated grid
 # alias of its top lands inside the knot range and is fitted, and the taper
 # convolution has to mirror the grid about Nyquist.
 BAND = (2e-3, 0.25)
+TAPER = {"window": "tukey", "alpha": 0.1}
 
 
 @pytest.fixture
@@ -150,9 +150,8 @@ def test_windowed_with_response_self_check(grid, ltt_data):
     proc = _processing({"highpass_cutoff": 1e-3, "lowpass_cutoff": 0.2, "order": 2})
     knots = build_knots(grid, science_band=BAND)
     p = _free_params(knots)
-    win = build_window("tukey", N_OUT, 0.1)
     ltts = _interpolate_ltts(ltt_data, 0.0)
-    kw = dict(window=win, delta_t=DT_OUT, processing=proc)
+    kw = dict(taper=TAPER, n_samples=N_OUT, delta_t=DT_OUT, processing=proc)
     model = build_data_model(grid, ltts, knots, **kw)
     exact = build_data_model(grid, ltts, knots, method="exact", **kw)
     assert model.info["self_check"]["max_rel_dev"] < 1e-3
@@ -179,8 +178,7 @@ def test_jax_parity_with_response(grid, ltt_data):
     proc = _processing({"highpass_cutoff": 1e-3, "order": 2})
     knots = build_knots(grid, science_band=BAND)
     p = _free_params(knots)
-    win = build_window("tukey", N_OUT, 0.1)
-    kw = dict(window=win, delta_t=DT_OUT, processing=proc)
+    kw = dict(taper=TAPER, n_samples=N_OUT, delta_t=DT_OUT, processing=proc)
     ltts = _interpolate_ltts(ltt_data, 0.0)
     m_np = build_data_model(grid, ltts, knots, **kw)
     m_jx = build_data_model(grid, ltts, knots, jnp, **kw)
