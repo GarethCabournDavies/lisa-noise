@@ -4,10 +4,9 @@ import numpy as np
 
 from lisa_noise.io.read import read_inference_result
 from lisa_noise.linalg import _inverse_and_logdet_3x3
-from lisa_noise.modelled.compute_covariance import (
-    covariance_from_result,
-    data_covariance_from_result,
+from lisa_noise.modelled.from_result import (
     data_model_from_result,
+    mle_params,
     model_from_result,
 )
 
@@ -226,7 +225,8 @@ def verify_segment(
     periodogram_aet = np.abs(data_xyz @ U_AET.T) ** 2 * psd_fac
 
     # Best-fit (MAP) model covariance (rebuilds knots + LTT geometry internally).
-    C_mle = np.asarray(covariance_from_result(result, freq_sci))
+    best_fit = mle_params(result)
+    C_mle = np.asarray(model_from_result(result, freq_sci)(freq_sci, best_fit))
     C_aet = U_AET @ C_mle @ U_AET.T
 
     # Taper-convolved model when the fit used it: what the periodogram of the
@@ -234,7 +234,7 @@ def verify_segment(
     model_w_xyz = model_w_aet = None
     C_fit = C_mle
     if _windowed_fit(result):
-        C_w = np.asarray(data_covariance_from_result(result, freq_sci))
+        C_w = np.asarray(data_model_from_result(result, freq_sci)(freq_sci, best_fit))
         model_w_xyz = _diag(C_w)
         model_w_aet = _diag(U_AET @ C_w @ U_AET.T)
         C_fit = C_w

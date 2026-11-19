@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 from scipy.constants import c as SPEED_OF_LIGHT
@@ -24,13 +24,10 @@ from scipy.interpolate import interp1d
 from pytdi.michelson import X2_ETA, Y2_ETA, Z2_ETA
 from segwo.cov import construct_mixing_from_pytdi
 
-from lisa_noise.modelled.knots import knots_from_record, psds_from_cfg
+from lisa_noise.modelled.knots import free_knot_values, psds_from_cfg
 from lisa_noise.modelled.response import ConditionedModel
 from lisa_noise.modelled.window import WindowedModel, build_window
 from lisa_noise.spline import spline_basis
-
-if TYPE_CHECKING:
-    from lisa_noise.types import PipelineResult, SegmentData
 
 _LOG10 = math.log(10.0)
 
@@ -186,11 +183,11 @@ class TDI2NoiseModel:
 def _taper_seeds(knots: dict) -> list[np.ndarray]:
     """Spectra at which the taper locates the bins it convolves: the knot
     values, then each component on its own (the other lowered by 30 dex)."""
-    free = [knots[c]["log10_value"][~knots[c]["ghost_mask"]] for c in ("tma", "oms")]
-    seed = np.concatenate(free)
+    seed = free_knot_values(knots)
+    n_tma = int(np.sum(~knots["tma"]["ghost_mask"]))
     tma_only, oms_only = seed.copy(), seed.copy()
-    tma_only[free[0].size :] -= 30.0
-    oms_only[: free[0].size] -= 30.0
+    tma_only[n_tma:] -= 30.0
+    oms_only[:n_tma] -= 30.0
     return [seed, tma_only, oms_only]
 
 
@@ -250,91 +247,3 @@ def describe(model: Any) -> list[str]:
         lines.insert(0, model.describe())
         model = model.inner
     return lines
-
-
-# ── Rebuilding from a stored result ───────────────────────────────────────────
-
-
-def _settings(result: PipelineResult) -> dict:
-    """The ``build_data_model`` settings a result was fit with."""
-    return result.extras.get("data_model") or {}
-
-
-def _mle_params(result: PipelineResult) -> np.ndarray:
-    """Best-fit parameters ordered as ``param_names``."""
-    return np.array([result.mle[name] for name in result.param_names])
-
-
-def model_from_result(result: PipelineResult, frequency: np.ndarray) -> TDI2NoiseModel:
-    """The instrument model of a result, on any grid; call it with any
-    parameter vector ordered as ``result.param_names``."""
-    return TDI2NoiseModel(
-        np.asarray(frequency),
-        result.geometry["ltts"],
-        knots_from_record(result.extras["knots"]),
-        instru_cfg=_settings(result).get("instru_cfg"),
-    )
-
-
-def data_model_from_result(result: PipelineResult, frequency: np.ndarray) -> Any:
-    """The data model a result was fit with (conditioning and taper).
-
-    ``frequency`` must be the science-band slice of the segment's rfft grid
-    when the fit used a taper. Raises ``ValueError`` for a fit made with
-    neither a taper nor a conditioning response.
-    """
-    settings = _settings(result)
-    if not (settings.get("taper") or settings.get("processing")):
-        raise ValueError(
-            "This result was fit without the windowed covariance; nothing to rebuild."
-        )
-    return build_data_model(
-        np.asarray(frequency),
-        result.geometry["ltts"],
-        knots_from_record(result.extras["knots"]),
-        **settings,
-    )
-
-
-def covariance_from_result(result: PipelineResult, frequency: np.ndarray) -> np.ndarray:
-    """Instrument XYZ covariance ``(Nf, 3, 3)`` at the best fit, on any grid."""
-    return model_from_result(result, frequency)(frequency, _mle_params(result))
-
-
-def data_covariance_from_result(
-    result: PipelineResult, frequency: np.ndarray
-) -> np.ndarray:
-    """Covariance of the conditioned, tapered data ``(Nf, 3, 3)`` at the best fit."""
-    return data_model_from_result(result, frequency)(frequency, _mle_params(result))
-
-
-def conditioned_covariance_for_segment(
-    result: PipelineResult,
-    segment: SegmentData,
-    n_ltt_epochs: int | None = None,
-    method: str = "patches",
-) -> np.ndarray:
-    """The fitted noise as seen in another processed segment ``(Nf, 3, 3)``.
-
-    The spectra are those of ``result``; the light travel times, conditioning
-    and taper are those of ``segment``
-    (:func:`lisa_noise.io.read.load_segment`). This is how an analysis that
-    conditions its own data gets the covariance of what it analyses without
-    redoing the fit. ``n_ltt_epochs`` defaults to what the fit used.
-    """
-    if segment.window_kwargs is None:
-        raise ValueError("The target segment carries no window record.")
-    n_epochs = n_ltt_epochs or np.atleast_2d(result.geometry["ltts"]).shape[0]
-    duration = float(segment.n_samples * segment.delta_t)
-    model = build_data_model(
-        segment.freq,
-        ltts_at_epochs(segment.ltts, float(segment.t0), duration, n_epochs),
-        knots_from_record(result.extras["knots"]),
-        instru_cfg=_settings(result).get("instru_cfg"),
-        processing=segment.processing_kwargs,
-        taper=segment.window_kwargs,
-        n_samples=segment.n_samples,
-        delta_t=segment.delta_t,
-        method=method,
-    )
-    return np.asarray(model(segment.freq, _mle_params(result)))

@@ -78,26 +78,11 @@ def build_knots(freq, science_band=(1e-4, 1e-1), instru_cfg=None, n_oms_knots=8)
     return knots
 
 
-def knots_record(knots: dict) -> dict[str, list]:
-    """The knot layout as plain lists, for the result file."""
-    record = {}
-    for comp in _COMPONENTS:
-        record[f"{comp}_freq"] = knots[comp]["freq"].tolist()
-        record[f"{comp}_log10_value"] = knots[comp]["log10_value"].tolist()
-        record[f"{comp}_ghost_mask"] = knots[comp]["ghost_mask"].astype(int).tolist()
-    return record
-
-
-def knots_from_record(record: dict) -> dict:
-    """The knot layout from :func:`knots_record`, as ``build_knots`` returns it."""
-    return {
-        comp: {
-            "freq": np.asarray(record[f"{comp}_freq"]),
-            "log10_value": np.asarray(record[f"{comp}_log10_value"]),
-            "ghost_mask": np.asarray(record[f"{comp}_ghost_mask"]).astype(bool),
-        }
-        for comp in _COMPONENTS
-    }
+def free_knot_values(knots: dict) -> np.ndarray:
+    """log10 PSDs at the free (non-ghost) knots, TMA then OMS."""
+    return np.concatenate(
+        [knots[comp]["log10_value"][~knots[comp]["ghost_mask"]] for comp in _COMPONENTS]
+    )
 
 
 def free_param_names(knots: dict) -> list[str]:

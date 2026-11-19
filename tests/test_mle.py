@@ -69,37 +69,10 @@ class TestBuildBounds:
         oms_vals = knots["oms"]["log10_value"][~knots["oms"]["ghost_mask"]]
         np.testing.assert_array_equal(x0, np.concatenate([tma_vals, oms_vals]))
 
-    def test_bounds_centred_on_x0_when_widths_equal(self, knots):
-        (lb, ub), x0 = build_bounds(
-            knots, prior_width_dominant=4.0, prior_width_subdominant=4.0
-        )
-        midpoints = (lb + ub) / 2
-        np.testing.assert_allclose(midpoints, x0)
-
-    def test_uniform_width_when_dominant_equals_subdominant(self, knots):
-        W = 6.0
-        (lb, ub), _ = build_bounds(
-            knots, prior_width_dominant=W, prior_width_subdominant=W
-        )
-        np.testing.assert_allclose(ub - lb, W)
-
-    def test_tma_below_crossover_gets_dominant_width(self, knots):
-        W_dom, W_sub = 8.0, 2.0
-        (lb, ub), _ = build_bounds(
-            knots, prior_width_dominant=W_dom, prior_width_subdominant=W_sub
-        )
-        tma_widths = ub[:2] - lb[:2]
-        assert tma_widths[0] == pytest.approx(W_dom)
-        assert tma_widths[1] == pytest.approx(W_sub)
-
-    def test_oms_below_crossover_gets_subdominant_width(self, knots):
-        W_dom, W_sub = 8.0, 2.0
-        (lb, ub), _ = build_bounds(
-            knots, prior_width_dominant=W_dom, prior_width_subdominant=W_sub
-        )
-        oms_widths = ub[2:] - lb[2:]
-        assert oms_widths[0] == pytest.approx(W_sub)
-        assert oms_widths[1] == pytest.approx(W_dom)
+    def test_bounds_are_x0_plus_minus_half_the_width(self, knots):
+        (lb, ub), x0 = build_bounds(knots, width=6.0)
+        np.testing.assert_allclose(lb, x0 - 3.0)
+        np.testing.assert_allclose(ub, x0 + 3.0)
 
     def test_ghost_knots_excluded(self, knots):
         (lb, ub), x0 = build_bounds(knots)
@@ -107,19 +80,6 @@ class TestBuildBounds:
         n_total = sum(len(knots[k]["freq"]) for k in ("tma", "oms"))
         assert len(x0) == n_total - n_ghost
         assert len(lb) == len(x0)
-
-    def test_custom_crossover_freq(self, knots):
-        W_dom, W_sub = 8.0, 2.0
-        (lb, ub), _ = build_bounds(
-            knots,
-            crossover_freq=1.0,
-            prior_width_dominant=W_dom,
-            prior_width_subdominant=W_sub,
-        )
-        tma_widths = ub[:2] - lb[:2]
-        oms_widths = ub[2:] - lb[2:]
-        np.testing.assert_allclose(tma_widths, W_dom)
-        np.testing.assert_allclose(oms_widths, W_sub)
 
 
 # ── find_mle ─────────────────────────────────────────────────────────────────

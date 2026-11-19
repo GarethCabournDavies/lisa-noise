@@ -75,14 +75,7 @@ def _make_result(
             **(geometry or {}),
         },
         extras={
-            "knots": {
-                "tma_freq": tma["freq"].tolist(),
-                "tma_log10_value": tma["log10_value"].tolist(),
-                "tma_ghost_mask": tma["ghost_mask"].astype(int).tolist(),
-                "oms_freq": oms["freq"].tolist(),
-                "oms_log10_value": oms["log10_value"].tolist(),
-                "oms_ghost_mask": oms["ghost_mask"].astype(int).tolist(),
-            },
+            "knots": knots_dict,
             "data_model": data_model or {},
         },
     )
@@ -152,7 +145,7 @@ def test_get_XYZ_cov_picks_nearest_t0(tmp_path, freq, knots_dict, mock_data):
 def test_windowed_result_roundtrip(tmp_path, mock_data):
     """The data-model settings persist, get_XYZ_cov stays untapered, and the
     taper-convolved model can be rebuilt from the file alone."""
-    from lisa_noise.modelled.compute_covariance import data_covariance_from_result
+    from lisa_noise.modelled.from_result import data_model_from_result, mle_params
 
     n_samples, delta_t = 2**16, 0.25
     freq_full = np.fft.rfftfreq(n_samples, delta_t)
@@ -192,7 +185,7 @@ def test_windowed_result_roundtrip(tmp_path, mock_data):
         C_instrument, instrument(freq, params), rtol=1e-10, atol=1e-30
     )
 
-    C_w = data_covariance_from_result(loaded, freq)
+    C_w = data_model_from_result(loaded, freq)(freq, mle_params(loaded))
     np.testing.assert_allclose(C_w, model(freq, params), rtol=1e-10, atol=1e-30)
 
     # get_XYZ_data_cov rebuilds the same model on the segment's own grid
@@ -205,12 +198,12 @@ def test_windowed_result_roundtrip(tmp_path, mock_data):
     # A result fit without the window cannot be rebuilt as windowed.
     plain = _make_result(knots_dict, model, params, 1, 0.0, ltts=ltts)
     with pytest.raises(ValueError, match="without the windowed covariance"):
-        data_covariance_from_result(plain, freq)
+        data_model_from_result(plain, freq)
 
 
 def test_ltt_averaged_geometry_roundtrip(tmp_path, freq, knots_dict):
     """A result fit with LTT-epoch averaging rebuilds the identical covariance."""
-    from lisa_noise.modelled.compute_covariance import covariance_from_result
+    from lisa_noise.modelled.from_result import mle_params, model_from_result
 
     t = np.linspace(0.0, 1.0e6, 50)
     drift = {
@@ -239,7 +232,7 @@ def test_ltt_averaged_geometry_roundtrip(tmp_path, freq, knots_dict):
     assert loaded.geometry["duration"] == T
     assert np.asarray(loaded.geometry["ltts"]).shape == (n_ep, 6)
     np.testing.assert_allclose(
-        covariance_from_result(loaded, freq),
+        model_from_result(loaded, freq)(freq, mle_params(loaded)),
         model(freq, params),
         rtol=1e-10,
         atol=1e-30,

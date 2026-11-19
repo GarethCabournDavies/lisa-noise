@@ -275,9 +275,9 @@ def get_XYZ_cov(path: str, frequency: np.ndarray, time: float) -> np.ndarray:
         result = _read_result_group(f[_select_segment(f, time)], schema_version)
 
     if result.model_name == "modelled":
-        from lisa_noise.modelled.compute_covariance import covariance_from_result
+        from lisa_noise.modelled.from_result import mle_params, model_from_result
 
-        return covariance_from_result(result, frequency)
+        return model_from_result(result, frequency)(frequency, mle_params(result))
     if result.model_name == "unmodelled":
         raise NotImplementedError(
             "Covariance reconstruction for unmodelled noise not yet implemented."
@@ -304,7 +304,7 @@ def get_XYZ_data_cov(
     segment's own DFT grid, which is returned with it. With ``data_file`` and
     ``segment`` it is the covariance of that segment of *another* processed
     file, rebuilt from its own light travel times, conditioning record and
-    window (:func:`lisa_noise.modelled.compute_covariance.conditioned_covariance_for_segment`),
+    window (:func:`lisa_noise.modelled.from_result.data_model_from_result`),
     which is how an analysis that conditions its own data obtains the
     covariance of what it analyses. In both cases the signal templates of the
     analysis must be passed through the same conditioning.
@@ -337,15 +337,14 @@ def get_XYZ_data_cov(
         raise NotImplementedError(
             f"No data-model reconstructor for model {result.model_name!r}."
         )
+    from lisa_noise.modelled.from_result import data_model_from_result, mle_params
+
     if data_file is not None:
         if segment is None:
             raise ValueError("`segment` is required with `data_file`.")
-        from lisa_noise.modelled.compute_covariance import (
-            conditioned_covariance_for_segment,
-        )
-
         seg = load_segment(str(data_file), int(segment), tuple(result.science_band))
-        return seg.freq, conditioned_covariance_for_segment(result, seg)
+        model = data_model_from_result(result, segment=seg)
+        return seg.freq, np.asarray(model(seg.freq, mle_params(result)))
     settings = (result.extras or {}).get("data_model") or {}
     if not settings.get("taper"):
         raise ValueError(
@@ -356,7 +355,5 @@ def get_XYZ_data_cov(
     freq = np.fft.rfftfreq(n_samples, delta_t)
     f_min, f_max = result.science_band
     freq = freq[(freq >= f_min) & (freq <= f_max)]
-
-    from lisa_noise.modelled.compute_covariance import data_covariance_from_result
-
-    return freq, data_covariance_from_result(result, freq)
+    model = data_model_from_result(result, freq)
+    return freq, np.asarray(model(freq, mle_params(result)))

@@ -55,10 +55,10 @@ the covariance by `mean(w²)` elsewhere, where the two agree to better than
 exact convolution at the seed.
 
 The null mask is built from the untapered covariance in both modes. The
-covariance reconstructed by `get_XYZ_cov` / `covariance_from_result` remains
-the untapered instrument covariance; `data_covariance_from_result` gives the
-conditioned, taper-convolved model a result was fit with (`lisa-noise-verify`
-overlays it automatically). Fitted PSDs are higher
+covariance returned by `get_XYZ_cov` (the model from `model_from_result`)
+remains the untapered instrument covariance; `get_XYZ_data_cov` (the model
+from `data_model_from_result`) gives the conditioned, taper-convolved one a
+result was fit with (`lisa-noise-verify` overlays it automatically). Fitted PSDs are higher
 by `mean(w²)` (≈ 1.6 % for α = 0.025) than fits made without the window,
 which absorbed the taper's power loss into the spectrum.
 

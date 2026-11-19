@@ -14,7 +14,7 @@ from lisa_noise.modelled.compute_covariance import (
     describe,
     ltts_at_epochs,
 )
-from lisa_noise.modelled.knots import build_knots, free_param_names, knots_record
+from lisa_noise.modelled.knots import build_knots, free_param_names
 from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.modelled.prior import build_bounds
 from lisa_noise.pipeline.pipeline import _PIPELINE_TYPES, Pipeline, SetupData
@@ -47,10 +47,7 @@ class ModelledPipeline(Pipeline):
         for line in describe(model):
             logger.info("[segment %d] %s", self.segment_idx, line)
 
-        width = float(self.config["prior"]["width_dex"])
-        bounds, x0 = build_bounds(
-            knots, prior_width_dominant=width, prior_width_subdominant=width
-        )
+        bounds, x0 = build_bounds(knots, float(self.config["prior"]["width_dex"]))
         mask = self._null_mask(
             cfg, segment, ltts, knots, x0, tapered=bool(settings["taper"])
         )
@@ -69,7 +66,7 @@ class ModelledPipeline(Pipeline):
                 "duration": duration,
                 "n_ltt_epochs": n_ltt_epochs,
             },
-            output_extras={"knots": knots_record(knots), "data_model": settings},
+            output_extras={"knots": knots, "data_model": settings},
         )
 
     def _null_mask(self, cfg, segment, ltts, knots, x0, tapered) -> np.ndarray | None:

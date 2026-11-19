@@ -134,11 +134,7 @@ ll_seed = float(logl(jnp.asarray(x0_seed)))
 print(f"Log-likelihood at seed: {ll_seed:.4f}\n")
 
 # ── Bounds + random prior draw ────────────────────────────────────────────────
-bounds, x0_parametric = build_bounds(
-    knots,
-    prior_width_dominant=PRIOR_WIDTH,
-    prior_width_subdominant=PRIOR_WIDTH,
-)
+bounds, x0_parametric = build_bounds(knots, PRIOR_WIDTH)
 lb, ub = bounds
 rng = np.random.default_rng()
 x_draw = rng.uniform(lb, ub)
