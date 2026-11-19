@@ -1,32 +1,36 @@
-# Running the pipeline
+# The modelled pipeline
 
-## Overview
+For every segment the modelled pipeline fits two single-link noise spectra,
+the test-mass acceleration noise (TMA) and the optical metrology noise (OMS),
+and propagates them through the TDI-2 transfer functions to the XYZ
+covariance
 
-`lisa-noise` takes the processed file written by MojitoProcessor and a YAML
-configuration, fits the two single-link noise spectra of every segment, and
-returns a file from which the XYZ noise covariance can be rebuilt on any
-frequency grid. One job per segment; `collect` merges them.
+$$
+C(f) = S_\mathrm{tma}(f)\, K_\mathrm{tma}(f) + S_\mathrm{oms}(f)\, K_\mathrm{oms}(f) ,
+$$
 
-![Inputs, stages and outputs of lisa-noise](pipeline.svg)
+where the kernels $K$ are fixed by the light travel times of the segment.
 
+## Stages
 
-## Submit to HTCondor
-
-```bash
-lisa-noise-pipe submit --config conf.yaml --scheduler condor
-```
-
-then submit with
-
-```bash
-condor_submit_dag pipeline.submit
-```
-
-## Run a single segment directly
-
-```bash
-lisa-noise-pipe run --config conf.yaml --segment 0
-```
+1. **Load** the segment and crop its FFT to the science band.
+2. **Knots.** Each PSD is a cubic spline in log10 PSD against log10 frequency.
+   The knots start at a parametric instrument model (`modelled.instrument`):
+   the TMA knots are concentrated around the turning point of its PSD, the OMS
+   knots are evenly spaced in log frequency. One fixed knot either side of the
+   band anchors each spline; beyond them the PSDs follow the parametric shape.
+3. **Data model.** The instrument covariance is passed through the same
+   conditioning as the data: the filter and decimation response, then the
+   taper convolution (both below).
+4. **Prior.** Uniform in each knot value, `prior.width_dex` wide and centred
+   on its starting value.
+5. **Null mask** (optional): bins around the TDI nulls are left out of the
+   likelihood.
+6. **Inference** with the Whittle likelihood of the three channels: either
+   `mle`, a multi-start L-BFGS-B optimisation, or `mcmc`, the eryn
+   parallel-tempered ensemble sampler.
+7. **Write** the best fit, any samples, and everything needed to rebuild the
+   covariance (see [](results.md)).
 
 ## Windowed (taper-convolved) covariance
 
@@ -55,8 +59,8 @@ the covariance by `mean(w²)` elsewhere, where the two agree to better than
 exact convolution at the seed.
 
 The null mask is built from the untapered covariance in both modes. The
-covariance returned by `get_XYZ_cov` (the model from `model_from_result`)
-remains the untapered instrument covariance; `get_XYZ_data_cov` (the model
+covariance returned by `get_XYZ_inst_cov` (the model from `model_from_result`)
+remains the untapered instrument covariance; `get_XYZ_cov` (the model
 from `data_model_from_result`) gives the conditioned, taper-convolved one a
 result was fit with (`lisa-noise-verify` overlays it automatically). Fitted PSDs are higher
 by `mean(w²)` (≈ 1.6 % for α = 0.025) than fits made without the window,
@@ -115,16 +119,13 @@ raw light-travel-time samples stored alongside) and both effects are folded
 into the frozen TDI kernels at set-up; the per-call cost of the likelihood is
 unchanged. The aliased power is evaluated with the fitted splines where its
 source frequency lies inside the knot range and with the parametric seed shape
-beyond the upper ghost knot. `unwindowed()` and `get_XYZ_cov` still return the
-instrument covariance; `conditioned()` returns `R C + A` before the taper.
+beyond the upper ghost knot. `get_XYZ_inst_cov` still returns the
+instrument covariance; `get_XYZ_cov` returns the conditioned and tapered one.
 
-Two things to keep in mind with MojitoProcessor's defaults (4 Hz → 0.2 Hz,
-Kaiser β = 5, low-pass at 0.16 Hz): Nyquist of the decimated data coincides
-with the top of the science band, so 85–100 mHz is the anti-alias filter's
-transition band mirrored onto itself (`R(0.1 Hz) ≈ 0.19`), and the aliased
-power dominates the region around the 60 mHz null. Both are modelled, but the
-second means the fit relies on the spectrum above the band being close to the
-seed's parametric shape; with data whose spectrum above the band is not known,
-use a longer anti-alias FIR (a 120–140 dB Kaiser design of 1600–2400 taps
-passed to `resample_poly` as an explicit window) so that the aliased power is
-negligible everywhere but the very bottom of the nulls.
+If the data are decimated so that the new Nyquist frequency is the top of the
+science band, the top of the band lies in the transition band of the
+anti-alias filter (`R = 0.25` at Nyquist from the FIR alone) and aliased power
+fills the bottom of the nulls. Both are modelled, but the aliased power is
+then taken from the parametric shape above the band, so the fit relies on the
+true spectrum being close to it there. Keeping the decimated Nyquist
+frequency well above the science band avoids this.

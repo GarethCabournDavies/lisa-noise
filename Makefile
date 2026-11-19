@@ -14,4 +14,4 @@ lint:
 
 docs:
 	uv sync --extra docs
-	$(MAKE) -C docs html
+	$(MAKE) -C docs html SPHINXBUILD="uv run sphinx-build"
