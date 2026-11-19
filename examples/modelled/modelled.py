@@ -14,7 +14,7 @@ from eryn.prior import ProbDistContainer, uniform_dist
 from eryn.backends import HDFBackend
 
 from mojito_processing_config import processing_config
-from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
+from lisa_noise.modelled.compute_covariance import TDI2NoiseModel, ltts_at_epochs
 from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.likelihood.likelihood import log_likelihood
@@ -60,7 +60,7 @@ t0 = noise_data.t0  # observation start time for this segment
 
 # ── Build modelled noise covariance ─────────────────────────────────────────
 knots = build_knots(freq_sci)
-noise_model = TDI2NoiseModel(freq_sci, data, knots, t0=t0)
+noise_model = TDI2NoiseModel(freq_sci, ltts_at_epochs(data, t0), knots)
 
 # Initial parameter vector from knot seed values
 tma, oms = knots["tma"], knots["oms"]

@@ -6,6 +6,7 @@ import scipy.signal as sg
 
 from lisa_noise.modelled.compute_covariance import (
     TDI2NoiseModel,
+    build_data_model,
     _frozen_kernels,
     _interpolate_ltts,
     _parametric_extensions,
@@ -88,10 +89,11 @@ def test_filter_response_matches_scipy(grid):
 def test_model_without_response_is_unchanged(grid, ltt_data):
     knots = build_knots(grid, science_band=BAND)
     p = _free_params(knots)
-    plain = TDI2NoiseModel(grid, ltt_data, knots)
-    with_resp = TDI2NoiseModel(grid, ltt_data, knots, response=None)
+    ltts = _interpolate_ltts(ltt_data, 0.0)
+    plain = TDI2NoiseModel(grid, ltts, knots)
+    with_resp = build_data_model(grid, ltts, knots, processing=None)
     np.testing.assert_array_equal(plain(grid, p), with_resp(grid, p))
-    assert not with_resp.has_response
+    assert isinstance(with_resp, TDI2NoiseModel)
 
 
 def test_alias_fold_matches_brute_force(grid, ltt_data):
@@ -106,11 +108,10 @@ def test_alias_fold_matches_brute_force(grid, ltt_data):
     p = _free_params(knots)
     p = p + np.linspace(-0.3, 0.3, p.size)  # off the seed
     n_tma = int((~knots["tma"]["ghost_mask"]).sum())
-    model = TDI2NoiseModel(grid, ltt_data, knots, response=proc)
-    C_cond = model.conditioned(grid, p)
-    C_inst = model.unwindowed(grid, p)
-
     ltts = _interpolate_ltts(ltt_data, 0.0)
+    model = build_data_model(grid, ltts, knots, processing=proc)
+    C_cond = model(grid, p)
+    C_inst = model.inner(grid, p)
 
     def C_at(g):
         """Instrument covariance at positive frequencies ``g`` (any order)."""
@@ -150,13 +151,11 @@ def test_windowed_with_response_self_check(grid, ltt_data):
     knots = build_knots(grid, science_band=BAND)
     p = _free_params(knots)
     win = build_window("tukey", N_OUT, 0.1)
-    model = TDI2NoiseModel(
-        grid, ltt_data, knots, window=win, delta_t=DT_OUT, response=proc
-    )
-    exact = TDI2NoiseModel(
-        grid, ltt_data, knots, window=win, delta_t=DT_OUT, response=proc, method="exact"
-    )
-    assert model.window_info["self_check"]["max_rel_dev"] < 1e-3
+    ltts = _interpolate_ltts(ltt_data, 0.0)
+    kw = dict(window=win, delta_t=DT_OUT, processing=proc)
+    model = build_data_model(grid, ltts, knots, **kw)
+    exact = build_data_model(grid, ltts, knots, method="exact", **kw)
+    assert model.info["self_check"]["max_rel_dev"] < 1e-3
     a, b = model(grid, p), exact(grid, p)
     scale = np.abs(b).max(axis=(1, 2))[:, None, None]
     np.testing.assert_allclose(a, b, atol=1e-3 * scale.max(), rtol=0)
@@ -167,10 +166,9 @@ def test_windowed_with_response_self_check(grid, ltt_data):
     # the response scales the smooth interior (away from the nulls at 30, 60 mHz):
     # C_w ≈ mean(w²) (R C + A) there
     interior = (grid > 0.01) & (grid < 0.02)
-    ratio = np.real(a[interior, 0, 0]) / np.real(
-        model.conditioned(grid, p)[interior, 0, 0]
-    )
-    np.testing.assert_allclose(ratio, model.window_info["kernel_sum"], rtol=2e-3)
+    conditioned = model.inner(None, p)[model.info["i_lo"] : model.info["i_hi"] + 1]
+    ratio = np.real(a[interior, 0, 0]) / np.real(conditioned[interior, 0, 0])
+    np.testing.assert_allclose(ratio, model.info["kernel_sum"], rtol=2e-3)
 
 
 def test_jax_parity_with_response(grid, ltt_data):
@@ -182,9 +180,10 @@ def test_jax_parity_with_response(grid, ltt_data):
     knots = build_knots(grid, science_band=BAND)
     p = _free_params(knots)
     win = build_window("tukey", N_OUT, 0.1)
-    kw = dict(window=win, delta_t=DT_OUT, response=proc)
-    m_np = TDI2NoiseModel(grid, ltt_data, knots, **kw)
-    m_jx = TDI2NoiseModel(grid, ltt_data, knots, xp=jnp, **kw)
+    kw = dict(window=win, delta_t=DT_OUT, processing=proc)
+    ltts = _interpolate_ltts(ltt_data, 0.0)
+    m_np = build_data_model(grid, ltts, knots, **kw)
+    m_jx = build_data_model(grid, ltts, knots, jnp, **kw)
     a = m_np(grid, p)
     b = np.asarray(jax.jit(lambda q: m_jx(grid, q))(jnp.asarray(p)))
     np.testing.assert_allclose(a, b, rtol=1e-8, atol=1e-12 * np.abs(a).max())

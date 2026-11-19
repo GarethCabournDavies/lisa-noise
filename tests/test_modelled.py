@@ -100,9 +100,12 @@ class TestBuildKnots:
 class TestTDI2NoiseModel:
     @pytest.fixture
     def model(self, science_freq, knots_dict, mock_data):
-        from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
+        from lisa_noise.modelled.compute_covariance import (
+            TDI2NoiseModel,
+            ltts_at_epochs,
+        )
 
-        return TDI2NoiseModel(science_freq, mock_data, knots_dict)
+        return TDI2NoiseModel(science_freq, ltts_at_epochs(mock_data, 0.0), knots_dict)
 
     @pytest.fixture
     def x0(self, knots_dict):
@@ -183,10 +186,15 @@ def _tukey(alpha=ALPHA):
 
 
 class TestWindowedTDI2NoiseModel:
-    def _model(self, grid, ltts, knots, **kw):
-        from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
+    def _model(self, grid, ltts, knots, xp=np, **kw):
+        from lisa_noise.modelled.compute_covariance import (
+            build_data_model,
+            ltts_at_epochs,
+        )
 
-        return TDI2NoiseModel(grid, ltts, knots, delta_t=DELTA_T, **kw)
+        return build_data_model(
+            grid, ltts_at_epochs(ltts, 0.0), knots, xp, delta_t=DELTA_T, **kw
+        )
 
     @pytest.mark.parametrize("method", ["exact", "patches"])
     def test_rectangular_window_is_identity(
@@ -196,11 +204,12 @@ class TestWindowedTDI2NoiseModel:
         win = self._model(
             rfft_grid, const_ltts, rfft_knots, window=np.ones(N_SAMPLES), method=method
         )
-        from lisa_noise.modelled.window import relative_deviation
+        from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
+        from lisa_noise.modelled.window import WindowedModel, relative_deviation
 
-        assert win.windowed and not plain.windowed
-        assert win.window_info["half_width"] == 0
-        assert win.window_info["kernel_sum"] == pytest.approx(1.0)
+        assert isinstance(win, WindowedModel) and isinstance(plain, TDI2NoiseModel)
+        assert win.info["half_width"] == 0
+        assert win.info["kernel_sum"] == pytest.approx(1.0)
         # Identity up to FFT roundoff, which is set by the loudest bins of the
         # band (~1e-16 × dynamic range in amplitude × sqrt(Nf)).
         dev = relative_deviation(
@@ -209,15 +218,16 @@ class TestWindowedTDI2NoiseModel:
         assert dev.max() < 1e-7
 
     @pytest.mark.parametrize("method", ["exact", "patches"])
-    def test_unwindowed_matches_plain_model(
+    def test_inner_model_matches_plain_model_on_the_science_grid(
         self, method, rfft_grid, const_ltts, rfft_knots, rfft_x0
     ):
         plain = self._model(rfft_grid, const_ltts, rfft_knots)
         win = self._model(
             rfft_grid, const_ltts, rfft_knots, window=_tukey(), method=method
         )
+        lo, hi = win.info["i_lo"], win.info["i_hi"]
         np.testing.assert_allclose(
-            win.unwindowed(rfft_grid, rfft_x0), plain(rfft_grid, rfft_x0), rtol=1e-12
+            win.inner(None, rfft_x0)[lo : hi + 1], plain(rfft_grid, rfft_x0), rtol=1e-12
         )
 
     def test_tapered_scales_by_window_power_and_fills_nulls(
@@ -234,9 +244,7 @@ class TestWindowedTDI2NoiseModel:
         ratio = dw / d0
         # Smooth interior away from the 30 mHz null: C_w = mean(w²) C.
         smooth = (rfft_grid > 1e-2) & (rfft_grid < 2.4e-2)
-        np.testing.assert_allclose(
-            ratio[smooth], win.window_info["kernel_sum"], rtol=1e-3
-        )
+        np.testing.assert_allclose(ratio[smooth], win.info["kernel_sum"], rtol=1e-3)
         # At the TDI null the taper leaks power in: the floor rises.
         i_null = np.argmin(d0[:, 0])
         assert ratio[i_null, 0] > 10.0
@@ -261,7 +269,7 @@ class TestWindowedTDI2NoiseModel:
             method="patches",
             patch_tol=patch_tol,
         )
-        info = patches.window_info
+        info = patches.info
         assert info["patches"]
         if patch_tol == 1e-3:
             # Loose tolerance: separate patches at the low edge and the nulls,
@@ -286,12 +294,13 @@ class TestWindowedTDI2NoiseModel:
         and stays inside the ghost knots, so the untapered model evaluated on
         a wider grid provides the exact input of the convolution.
         """
-        from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
+        from lisa_noise.modelled.compute_covariance import (
+            TDI2NoiseModel,
+            ltts_at_epochs,
+        )
         from lisa_noise.modelled.window import (
             U_AET,
-            kernel_at_lags,
             kernel_half_width,
-            rotate_basis,
             spectral_kernel,
         )
 
@@ -314,11 +323,10 @@ class TestWindowedTDI2NoiseModel:
         assert i_lo > 2 * M
         wide = freq_full[i_lo - M : int(np.nonzero(sel)[0][-1]) + M + 1]
         assert wide[0] > tma["freq"].min() and wide[-1] < tma["freq"].max()
-        C_wide = np.asarray(TDI2NoiseModel(wide, const_ltts, knots)(wide, params))
+        ltts = ltts_at_epochs(const_ltts, 0.0)
+        C_wide = np.asarray(TDI2NoiseModel(wide, ltts, knots)(wide, params))
 
-        model = TDI2NoiseModel(
-            grid, const_ltts, knots, window=w, delta_t=DELTA_T, method=method
-        )
+        model = self._model(grid, const_ltts, knots, window=w, method=method)
         C_w = np.asarray(model(grid, params))
         # Probes at the band edges and in the interior, away from the TDI
         # nulls (there the reference sum, truncated at ±M, is the less accurate
@@ -331,10 +339,10 @@ class TestWindowedTDI2NoiseModel:
         for i in probes:
             js = np.arange(i, i + 2 * M + 1)  # wide-grid indices within ±M of bin i+M
             lags = (i + M) - js
-            ref = np.einsum("j,jab->ab", kernel_at_lags(k, N_SAMPLES, lags), C_wide[js])
+            ref = np.einsum("j,jab->ab", k[np.abs(lags)], C_wide[js])
             got = C_w[i]
-            ref_aet = rotate_basis(ref[None], U_AET, np)[0]
-            got_aet = rotate_basis(got[None], U_AET, np)[0]
+            ref_aet = U_AET @ ref @ U_AET.T
+            got_aet = U_AET @ got @ U_AET.T
             for ch in range(3):  # A, E, T auto-spectra, each to its own precision
                 assert got_aet[ch, ch].real == pytest.approx(
                     ref_aet[ch, ch].real, rel=1e-9
@@ -343,32 +351,18 @@ class TestWindowedTDI2NoiseModel:
                 got, ref, rtol=1e-9, atol=1e-12 * np.abs(ref).max()
             )
 
-    def test_split_regions_bounds_dynamic_range(self):
-        from lisa_noise.modelled.compute_covariance import _split_regions
-
-        # Steep trace on the extended grid, tiny T at the low end.
-        n_pos, i_lo, M = 2000, 100, 50
-        trace = np.geomspace(1.0, 1e6, n_pos)
-        t_min = np.geomspace(1e-5, 1e-1, n_pos - i_lo)  # science grid, in T units
-        regions = [(0, 999)]
-        out = _split_regions(regions, trace, t_min, i_lo, M, n_pos, max_ratio=1e6)
-        assert out[0][0] == 0 and out[-1][1] == 999
-        assert all(b >= a for a, b in out) and len(out) > 1
-        for (a, b), (a2, _) in zip(out, out[1:]):
-            assert a2 == b + 1
-        # Loose ratio → single region; the bound is respected where it binds.
-        assert _split_regions(regions, trace, t_min, i_lo, M, n_pos, 1e30) == regions
-        cs = np.concatenate([[0.0], np.cumsum(trace)])
-        for a, b in out:
-            if b - a + 1 > 64:
-                e_lo, e_hi = max(0, a + i_lo - M), min(b + i_lo + M, n_pos - 1)
-                assert (cs[e_hi + 1] - cs[e_lo]) / t_min[a : b + 1].min() <= 1e6
-
     def test_ltt_epoch_averaging(self, rfft_grid, rfft_knots, rfft_x0):
         """Averaged geometry: identical to a single epoch for constant LTTs,
         different (and smeared at the nulls) for drifting LTTs, and equal to
         the mean of the single-epoch covariances."""
-        from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
+        from lisa_noise.modelled.compute_covariance import (
+            TDI2NoiseModel,
+            ltts_at_epochs,
+        )
+
+        def model(data, t0, duration=None, n_epochs=1):
+            ltts = ltts_at_epochs(data, t0, duration, n_epochs)
+            return TDI2NoiseModel(rfft_grid, ltts, rfft_knots)
 
         t = np.linspace(0.0, 1.0e6, 50)
         const = {
@@ -387,30 +381,18 @@ class TestWindowedTDI2NoiseModel:
             },
         }
         T = 6.0e5
-        single = TDI2NoiseModel(rfft_grid, const, rfft_knots, t0=0.0)
-        avg_const = TDI2NoiseModel(
-            rfft_grid, const, rfft_knots, t0=0.0, duration=T, n_ltt_epochs=4
-        )
-        assert avg_const.ltts.shape == (4, 6) and single.ltts.shape == (6,)
+        single = model(const, 0.0)
+        avg_const = model(const, 0.0, T, 4)
+        assert avg_const.ltts.shape == (4, 6) and single.ltts.shape == (1, 6)
         np.testing.assert_allclose(
             avg_const(rfft_grid, rfft_x0), single(rfft_grid, rfft_x0), rtol=1e-12
         )
 
         n_ep = 4
-        avg = TDI2NoiseModel(
-            rfft_grid, drift, rfft_knots, t0=0.0, duration=T, n_ltt_epochs=n_ep
-        )
+        avg = model(drift, 0.0, T, n_ep)
         epochs = (np.arange(n_ep) + 0.5) / n_ep * T
-        np.testing.assert_allclose(avg.ltt_epochs, epochs)
         mean_of_singles = (
-            sum(
-                np.asarray(
-                    TDI2NoiseModel(rfft_grid, drift, rfft_knots, t0=te)(
-                        rfft_grid, rfft_x0
-                    )
-                )
-                for te in epochs
-            )
+            sum(np.asarray(model(drift, te)(rfft_grid, rfft_x0)) for te in epochs)
             / n_ep
         )
         np.testing.assert_allclose(avg(rfft_grid, rfft_x0), mean_of_singles, rtol=1e-10)
@@ -418,25 +400,19 @@ class TestWindowedTDI2NoiseModel:
         # averaged trough is far shallower than the single-epoch one.
         d_avg = np.real(np.diagonal(avg(rfft_grid, rfft_x0), axis1=1, axis2=2))[:, 0]
         d_one = np.real(
-            np.diagonal(
-                TDI2NoiseModel(rfft_grid, drift, rfft_knots, t0=epochs[0])(
-                    rfft_grid, rfft_x0
-                ),
-                axis1=1,
-                axis2=2,
-            )
+            np.diagonal(model(drift, epochs[0])(rfft_grid, rfft_x0), axis1=1, axis2=2)
         )[:, 0]
         assert d_avg.min() > 10 * d_one.min()
         with pytest.raises(ValueError, match="duration"):
-            TDI2NoiseModel(rfft_grid, drift, rfft_knots, t0=0.0, n_ltt_epochs=4)
+            ltts_at_epochs(drift, 0.0, n_epochs=4)
 
     def test_non_rfft_grid_raises(self, science_freq, const_ltts, knots_dict):
         with pytest.raises(ValueError, match="rfftfreq"):
             self._model(science_freq, const_ltts, knots_dict, window=_tukey())
         with pytest.raises(ValueError, match="delta_t"):
-            from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
+            from lisa_noise.modelled.compute_covariance import build_data_model
 
-            TDI2NoiseModel(science_freq, const_ltts, knots_dict, window=_tukey())
+            build_data_model(science_freq, np.full(6, 8.3), knots_dict, window=_tukey())
 
     @pytest.mark.parametrize("method", ["exact", "patches"])
     def test_jax_matches_numpy_under_jit_and_grad(
@@ -522,17 +498,14 @@ class TestWindowedTDI2NoiseModel:
         sel = slice(3, n // 2 - 3)
         avg = np.einsum("nfa,nfb->fab", d_tap[:, sel], np.conj(d_tap[:, sel])) / n_draw
 
-        from lisa_noise.modelled.window import (
-            fft_length,
-            kernel_fft,
-            spectral_kernel,
-            windowed_covariance,
-        )
+        from lisa_noise.modelled.window import WindowedModel
 
-        k = spectral_kernel(w)
-        n_fft = fft_length(n // 2 + 1, n)
-        C_w = windowed_covariance(
-            C_half, kernel_fft(k, n, n_fft), n_fft, sel.start, sel.stop - 1, np
+        def make_model(g):
+            rows = C_half[np.rint(np.asarray(g) * n * dt).astype(int)]
+            return lambda _, params: rows
+
+        C_w = WindowedModel(make_model, freq_full[sel], w, dt, [None], method="exact")(
+            None, None
         )
         expected = scale * C_w
         untapered = scale * C_half[sel]

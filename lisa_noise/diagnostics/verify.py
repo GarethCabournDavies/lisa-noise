@@ -6,6 +6,8 @@ from lisa_noise.io.read import read_inference_result
 from lisa_noise.linalg import _inverse_and_logdet_3x3
 from lisa_noise.modelled.compute_covariance import (
     covariance_from_result,
+    data_covariance_from_result,
+    data_model_from_result,
     model_from_result,
 )
 
@@ -152,7 +154,8 @@ def _posterior_band(
         samples = samples[idx]
 
     # One model build, reused across every sampled parameter vector.
-    model = model_from_result(result, freq_sci, windowed=_windowed_fit(result))
+    rebuild = data_model_from_result if _windowed_fit(result) else model_from_result
+    model = rebuild(result, freq_sci)
     diag_xyz = np.empty((samples.shape[0], len(freq_sci), 3))
     diag_aet = np.empty_like(diag_xyz)
     for k, params in enumerate(samples):
@@ -231,7 +234,7 @@ def verify_segment(
     model_w_xyz = model_w_aet = None
     C_fit = C_mle
     if _windowed_fit(result):
-        C_w = np.asarray(covariance_from_result(result, freq_sci, windowed=True))
+        C_w = np.asarray(data_covariance_from_result(result, freq_sci))
         model_w_xyz = _diag(C_w)
         model_w_aet = _diag(U_AET @ C_w @ U_AET.T)
         C_fit = C_w

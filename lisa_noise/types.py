@@ -52,7 +52,7 @@ class SegmentData:
         ``None`` when the data file carries no window record.
     processing_kwargs
         Filter and decimation settings recorded by the processing step, as
-        returned by :func:`lisa_noise.modelled.response.read_processing_kwargs`
+        returned by :func:`lisa_noise.io.read.read_processing_kwargs`
         (``fs_in``, ``fs_out``, ``filter``, ``downsample``), or ``None``.
     """
 

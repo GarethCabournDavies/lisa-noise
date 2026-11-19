@@ -36,7 +36,10 @@ from MojitoProcessor.io.read import load_file  # noqa: E402
 from MojitoProcessor.process.sigprocess import process_pipeline  # noqa: E402
 
 from mojito_processing_config import processing_config  # noqa: E402
-from lisa_noise.modelled.compute_covariance import TDI2NoiseModel  # noqa: E402
+from lisa_noise.modelled.compute_covariance import (  # noqa: E402
+    TDI2NoiseModel,
+    ltts_at_epochs,
+)
 from lisa_noise.modelled.knots import build_knots  # noqa: E402
 from lisa_noise.modelled.mask import build_likelihood_mask  # noqa: E402
 from lisa_noise.sampler.mle import find_mle_zoom  # noqa: E402
@@ -85,7 +88,7 @@ t0 = noise_data.t0
 
 # ── Build noise model and knots ──────────────────────────────────────────────
 knots = build_knots(freq_sci)
-noise_model = TDI2NoiseModel(freq_sci, data, knots, t0=t0, xp=jnp)
+noise_model = TDI2NoiseModel(freq_sci, ltts_at_epochs(data, t0), knots, xp=jnp)
 
 tma, oms = knots["tma"], knots["oms"]
 x0_seed = np.concatenate(
