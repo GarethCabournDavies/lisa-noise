@@ -36,7 +36,6 @@ def _segment(window_kwargs={"window": "tukey", "alpha": 0.05}, processing=PROCES
 def test_settings_come_from_the_config_and_the_data_file():
     settings = data_model_settings(_cfg(), _segment())
     assert settings == {
-        "instru_cfg": {"testmass_asds": 3.0e-15},
         "processing": PROCESSING,
         "taper": {"window": "tukey", "alpha": 0.05},
         "n_samples": 1000,

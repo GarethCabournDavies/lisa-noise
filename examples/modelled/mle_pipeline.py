@@ -49,6 +49,10 @@ from lisa_noise.io.write import write_mle  # noqa: E402
 from lisa_noise.spline import eval_spline_from_basis  # noqa: E402
 from scipy.constants import c as SPEED_OF_LIGHT  # noqa: E402
 
+from lisa_noise.config import load_config  # noqa: E402
+
+INSTRUMENT = load_config()["modelled"]["instrument"]
+
 # ── Configuration ────────────────────────────────────────────────────────────
 SCIENCE_BAND = (1e-4, 1e-1)
 PRIOR_WIDTH = 20.0
@@ -87,17 +91,17 @@ delta_t = noise_data.dt
 t0 = noise_data.t0
 
 # ── Build noise model and knots ──────────────────────────────────────────────
-knots = build_knots(freq_sci)
+knots = build_knots(freq_sci, INSTRUMENT)
 noise_model = TDI2NoiseModel(freq_sci, ltts_at_epochs(data, t0), knots, xp=jnp)
 
-tma, oms = knots["tma"], knots["oms"]
+tma, oms = knots.tma, knots.oms
 x0_seed = np.concatenate(
     [
-        tma["log10_value"][~tma["ghost_mask"]],
-        oms["log10_value"][~oms["ghost_mask"]],
+        tma.log10_value[~tma.ghost_mask],
+        oms.log10_value[~oms.ghost_mask],
     ]
 )
-n_free_tma = int((~tma["ghost_mask"]).sum())
+n_free_tma = int((~tma.ghost_mask).sum())
 ndim = len(x0_seed)
 print(f"Free parameters: {ndim}  ({n_free_tma} TMA + {ndim - n_free_tma} OMS)")
 
@@ -141,15 +145,15 @@ x_draw = rng.uniform(lb, ub)
 
 # ── Shared spline infrastructure ──────────────────────────────────────────────
 CENTRAL_FREQ = data["metadata"]["laser_frequency"]
-ghost_tma = tma["ghost_mask"]
-ghost_oms = oms["ghost_mask"]
+ghost_tma = tma.ghost_mask
+ghost_oms = oms.ghost_mask
 
-tma_vals_parametric = tma["log10_value"].copy()
-oms_vals_parametric = oms["log10_value"].copy()
+tma_vals_parametric = tma.log10_value.copy()
+oms_vals_parametric = oms.log10_value.copy()
 
-tma_vals_draw = tma["log10_value"].copy()
+tma_vals_draw = tma.log10_value.copy()
 tma_vals_draw[~ghost_tma] = x_draw[:n_free_tma]
-oms_vals_draw = oms["log10_value"].copy()
+oms_vals_draw = oms.log10_value.copy()
 oms_vals_draw[~ghost_oms] = x_draw[n_free_tma:]
 
 B_free_tma = np.asarray(noise_model._B_free_tma)
@@ -179,8 +183,8 @@ S_oms_param = 10**log10_oms_param * oms_conv
 S_tma_draw = 10**log10_tma_draw * tma_conv
 S_oms_draw = 10**log10_oms_draw * oms_conv
 
-omega_tma_knots = 2 * np.pi * tma["freq"]
-omega_oms_knots = 2 * np.pi * oms["freq"]
+omega_tma_knots = 2 * np.pi * tma.freq
+omega_oms_knots = 2 * np.pi * oms.freq
 S_tma_knots_param = 10**tma_vals_parametric / (omega_tma_knots**2 * SPEED_OF_LIGHT**2)
 S_oms_knots_param = 10**oms_vals_parametric * (omega_oms_knots / SPEED_OF_LIGHT) ** 2
 S_tma_knots_draw = 10**tma_vals_draw / (omega_tma_knots**2 * SPEED_OF_LIGHT**2)
@@ -193,10 +197,10 @@ fig1.suptitle("TMA and OMS spline PSDs: parametric seed vs prior draw", fontsize
 ax_tma.loglog(freq_sci, S_tma_param, color="C0", lw=2.0, label="Parametric seed")
 ax_tma.loglog(freq_sci, S_tma_draw, color="C1", lw=2.0, ls="--", label="Prior draw")
 ax_tma.scatter(
-    tma["freq"][~ghost_tma], S_tma_knots_param[~ghost_tma], color="C0", s=40, zorder=5
+    tma.freq[~ghost_tma], S_tma_knots_param[~ghost_tma], color="C0", s=40, zorder=5
 )
 ax_tma.scatter(
-    tma["freq"][~ghost_tma],
+    tma.freq[~ghost_tma],
     S_tma_knots_draw[~ghost_tma],
     color="C1",
     s=40,
@@ -204,7 +208,7 @@ ax_tma.scatter(
     marker="D",
 )
 ax_tma.scatter(
-    tma["freq"][ghost_tma],
+    tma.freq[ghost_tma],
     S_tma_knots_param[ghost_tma],
     color="C0",
     s=80,
@@ -214,7 +218,7 @@ ax_tma.scatter(
     label="Ghost knots (seed)",
 )
 ax_tma.scatter(
-    tma["freq"][ghost_tma],
+    tma.freq[ghost_tma],
     S_tma_knots_draw[ghost_tma],
     color="C1",
     s=80,
@@ -233,10 +237,10 @@ ax_tma.legend(fontsize=8)
 ax_oms.loglog(freq_sci, S_oms_param, color="C0", lw=2.0, label="Parametric seed")
 ax_oms.loglog(freq_sci, S_oms_draw, color="C1", lw=2.0, ls="--", label="Prior draw")
 ax_oms.scatter(
-    oms["freq"][~ghost_oms], S_oms_knots_param[~ghost_oms], color="C0", s=40, zorder=5
+    oms.freq[~ghost_oms], S_oms_knots_param[~ghost_oms], color="C0", s=40, zorder=5
 )
 ax_oms.scatter(
-    oms["freq"][~ghost_oms],
+    oms.freq[~ghost_oms],
     S_oms_knots_draw[~ghost_oms],
     color="C1",
     s=40,
@@ -244,7 +248,7 @@ ax_oms.scatter(
     marker="D",
 )
 ax_oms.scatter(
-    oms["freq"][ghost_oms],
+    oms.freq[ghost_oms],
     S_oms_knots_param[ghost_oms],
     color="C0",
     s=80,
@@ -254,7 +258,7 @@ ax_oms.scatter(
     label="Ghost knots (seed)",
 )
 ax_oms.scatter(
-    oms["freq"][ghost_oms],
+    oms.freq[ghost_oms],
     S_oms_knots_draw[ghost_oms],
     color="C1",
     s=80,
@@ -325,9 +329,9 @@ print(f"MLE log-like:   {ll_mle:.4f}")
 print("────────────────────────────────────────────────────────────────────")
 
 # ── Plot 2: TMA and OMS spline PSDs — parametric seed vs MLE ─────────────────
-tma_vals_mle = tma["log10_value"].copy()
+tma_vals_mle = tma.log10_value.copy()
 tma_vals_mle[~ghost_tma] = x_mle[:n_free_tma]
-oms_vals_mle = oms["log10_value"].copy()
+oms_vals_mle = oms.log10_value.copy()
 oms_vals_mle[~ghost_oms] = x_mle[n_free_tma:]
 
 log10_tma_mle = eval_spline_from_basis(
@@ -349,10 +353,10 @@ fig2.suptitle("TMA and OMS spline PSDs: parametric seed vs MLE", fontsize=12)
 ax_tma2.loglog(freq_sci, S_tma_param, color="C0", lw=2.0, label="Parametric seed")
 ax_tma2.loglog(freq_sci, S_tma_mle, color="C1", lw=2.0, ls="--", label="MLE")
 ax_tma2.scatter(
-    tma["freq"][~ghost_tma], S_tma_knots_param[~ghost_tma], color="C0", s=40, zorder=5
+    tma.freq[~ghost_tma], S_tma_knots_param[~ghost_tma], color="C0", s=40, zorder=5
 )
 ax_tma2.scatter(
-    tma["freq"][~ghost_tma],
+    tma.freq[~ghost_tma],
     S_tma_knots_mle[~ghost_tma],
     color="C1",
     s=40,
@@ -360,7 +364,7 @@ ax_tma2.scatter(
     marker="D",
 )
 ax_tma2.scatter(
-    tma["freq"][ghost_tma],
+    tma.freq[ghost_tma],
     S_tma_knots_param[ghost_tma],
     color="C0",
     s=80,
@@ -370,7 +374,7 @@ ax_tma2.scatter(
     label="Ghost knots (seed)",
 )
 ax_tma2.scatter(
-    tma["freq"][ghost_tma],
+    tma.freq[ghost_tma],
     S_tma_knots_mle[ghost_tma],
     color="C1",
     s=80,
@@ -389,10 +393,10 @@ ax_tma2.legend(fontsize=8)
 ax_oms2.loglog(freq_sci, S_oms_param, color="C0", lw=2.0, label="Parametric seed")
 ax_oms2.loglog(freq_sci, S_oms_mle, color="C1", lw=2.0, ls="--", label="MLE")
 ax_oms2.scatter(
-    oms["freq"][~ghost_oms], S_oms_knots_param[~ghost_oms], color="C0", s=40, zorder=5
+    oms.freq[~ghost_oms], S_oms_knots_param[~ghost_oms], color="C0", s=40, zorder=5
 )
 ax_oms2.scatter(
-    oms["freq"][~ghost_oms],
+    oms.freq[~ghost_oms],
     S_oms_knots_mle[~ghost_oms],
     color="C1",
     s=40,
@@ -400,7 +404,7 @@ ax_oms2.scatter(
     marker="D",
 )
 ax_oms2.scatter(
-    oms["freq"][ghost_oms],
+    oms.freq[ghost_oms],
     S_oms_knots_param[ghost_oms],
     color="C0",
     s=80,
@@ -410,7 +414,7 @@ ax_oms2.scatter(
     label="Ghost knots (seed)",
 )
 ax_oms2.scatter(
-    oms["freq"][ghost_oms],
+    oms.freq[ghost_oms],
     S_oms_knots_mle[ghost_oms],
     color="C1",
     s=80,

@@ -8,7 +8,7 @@ import numpy as np
 from lisa_noise.likelihood.likelihood import log_likelihood
 from lisa_noise.inference import Inference, InferenceData
 from lisa_noise.io.write import write_inference_result
-from lisa_noise.types import SegmentData, PipelineResult
+from lisa_noise.types import SCHEMA_VERSION, SegmentData, PipelineResult
 
 logger = logging.getLogger(__name__)
 
@@ -215,7 +215,7 @@ class Pipeline:
     ) -> PipelineResult:
         """Combine setup metadata and inference outputs into a PipelineResult."""
         return PipelineResult(
-            schema_version="1",
+            schema_version=SCHEMA_VERSION,
             model_name=setup.model_name,
             segment_idx=self.segment_idx,
             method=inference_result.method,

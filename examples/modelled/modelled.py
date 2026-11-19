@@ -19,6 +19,10 @@ from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.likelihood.likelihood import log_likelihood
 
+from lisa_noise.config import load_config
+
+INSTRUMENT = load_config()["modelled"]["instrument"]
+
 # ── Configuration ───────────────────────────────────────────────────────────
 SCIENCE_BAND = (1e-4, 1e-1)
 PRIOR_WIDTH = 4.0  # log10 half-width for uniform priors
@@ -59,15 +63,15 @@ delta_t = noise_data.dt
 t0 = noise_data.t0  # observation start time for this segment
 
 # ── Build modelled noise covariance ─────────────────────────────────────────
-knots = build_knots(freq_sci)
+knots = build_knots(freq_sci, INSTRUMENT)
 noise_model = TDI2NoiseModel(freq_sci, ltts_at_epochs(data, t0), knots)
 
 # Initial parameter vector from knot seed values
-tma, oms = knots["tma"], knots["oms"]
+tma, oms = knots.tma, knots.oms
 x0 = np.concatenate(
     [
-        tma["log10_value"][~tma["ghost_mask"]],
-        oms["log10_value"][~oms["ghost_mask"]],
+        tma.log10_value[~tma.ghost_mask],
+        oms.log10_value[~oms.ghost_mask],
     ]
 )
 
@@ -77,7 +81,7 @@ likelihood_mask = build_likelihood_mask(freq_sci, C_init)
 
 n_masked = int(likelihood_mask.sum())
 ndim = len(x0)
-n_free_tma = int((~tma["ghost_mask"]).sum())
+n_free_tma = int((~tma.ghost_mask).sum())
 print(f"n_free params:   {ndim} ({n_free_tma} TMA + {ndim - n_free_tma} OMS)")
 print(f"freq (science):  {len(freq_sci)} bins")
 print(f"freq (masked):   {n_masked} bins  ({len(freq_sci) - n_masked} excluded)")

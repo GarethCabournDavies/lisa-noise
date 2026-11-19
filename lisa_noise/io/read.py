@@ -9,7 +9,7 @@ from typing import Any
 import h5py
 import numpy as np
 
-from lisa_noise.types import PipelineResult, SegmentData
+from lisa_noise.types import SCHEMA_VERSION, PipelineResult, SegmentData
 
 
 def load_segment(
@@ -176,6 +176,18 @@ def _read_mapping(group: h5py.Group) -> dict:
     return out
 
 
+def _schema_version(f: h5py.File) -> str:
+    """The layout version of a result file; an error unless it is the current one."""
+    version = _decode(f.attrs.get("schema_version", "missing"))
+    if version != SCHEMA_VERSION:
+        raise ValueError(
+            f"{f.filename}: result file layout version {version!r}, but this "
+            f"version of lisa_noise reads {SCHEMA_VERSION!r}. Rerun the fit to "
+            "write a current file."
+        )
+    return version
+
+
 def _read_result_group(grp: h5py.Group, schema_version: str) -> PipelineResult:
     """Read a :class:`PipelineResult` from an HDF5 group or file.
 
@@ -224,7 +236,7 @@ def read_inference_result(path: str) -> PipelineResult:
     Inverse of :func:`lisa_noise.io.write.write_inference_result`.
     """
     with h5py.File(path, "r") as f:
-        return _read_result_group(f, _decode(f.attrs["schema_version"]))
+        return _read_result_group(f, _schema_version(f))
 
 
 def _select_segment(f: "h5py.File", time: float) -> str:
@@ -271,7 +283,7 @@ def get_XYZ_cov(path: str, frequency: np.ndarray, time: float) -> np.ndarray:
     """
     frequency = np.asarray(frequency)
     with h5py.File(path, "r") as f:
-        schema_version = _decode(f.attrs["schema_version"])
+        schema_version = _schema_version(f)
         result = _read_result_group(f[_select_segment(f, time)], schema_version)
 
     if result.model_name == "modelled":
@@ -330,7 +342,7 @@ def get_XYZ_data_cov(
         ``C_data`` at those frequencies, in the convention of ``get_XYZ_cov``.
     """
     with h5py.File(path, "r") as f:
-        schema_version = _decode(f.attrs["schema_version"])
+        schema_version = _schema_version(f)
         result = _read_result_group(f[_select_segment(f, time)], schema_version)
 
     if result.model_name != "modelled":

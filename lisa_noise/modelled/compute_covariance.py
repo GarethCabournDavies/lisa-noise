@@ -24,7 +24,7 @@ from scipy.interpolate import interp1d
 from pytdi.michelson import X2_ETA, Y2_ETA, Z2_ETA
 from segwo.cov import construct_mixing_from_pytdi
 
-from lisa_noise.modelled.knots import free_knot_values, psds_from_cfg
+from lisa_noise.modelled.knots import Knots, SplineKnots, psds_from_cfg
 from lisa_noise.modelled.response import ConditionedModel
 from lisa_noise.modelled.window import WindowedModel, build_window
 from lisa_noise.spline import spline_basis
@@ -91,17 +91,16 @@ def tdi_kernels(freq: np.ndarray, ltts: np.ndarray) -> tuple[np.ndarray, np.ndar
     return K_tma / len(ltts), K_oms / len(ltts)
 
 
-def _log_psd_terms(component: dict, freq: np.ndarray, parametric: Any):
-    """``B, offset`` with ``log10 S(freq) = B @ free_knot_values + offset``.
+def _log_psd_terms(spline: SplineKnots, freq: np.ndarray, parametric: Any):
+    """``B, offset`` with ``log10 S(freq) = B @ free_values + offset``.
 
     Beyond the knots the spline is held at the end (ghost) knot, since a cubic
     turns over when extrapolated, and follows the shape ``parametric(f)``.
     """
-    ghost = np.asarray(component["ghost_mask"], dtype=bool)
-    knot_freq = np.asarray(component["freq"], dtype=float)
-    inside = np.clip(freq, knot_freq.min(), knot_freq.max())
-    B = spline_basis(knot_freq, inside)
-    offset = B[:, ghost] @ component["log10_value"][ghost]
+    ghost = spline.ghost_mask
+    inside = np.clip(freq, spline.freq.min(), spline.freq.max())
+    B = spline_basis(spline.freq, inside)
+    offset = B[:, ghost] @ spline.log10_value[ghost]
     return B[:, ~ghost], offset + np.log10(parametric(freq) / parametric(inside))
 
 
@@ -119,26 +118,23 @@ class TDI2NoiseModel:
         parametric instrument shape; a DC row (``f = 0``) is zero.
     ltts : (6,) or (n_epochs, 6) array
         Light travel times, see :func:`ltts_at_epochs`.
-    knots : dict
+    knots : Knots
         Output of :func:`~lisa_noise.modelled.knots.build_knots`.
     xp : module, optional
         ``numpy`` or ``jax.numpy``.
-    instru_cfg : dict, optional
-        Instrument settings for the parametric shape beyond the ghost knots.
     """
 
     def __init__(
         self,
         freq: np.ndarray,
         ltts: np.ndarray,
-        knots: dict,
+        knots: Knots,
         xp: Any = np,
-        instru_cfg: dict | None = None,
     ) -> None:
         freq = np.asarray(freq, dtype=float)
         self._xp = xp
         self.ltts = np.atleast_2d(np.asarray(ltts, dtype=float))  # (n_epochs, 6)
-        self._n_tma = int(np.sum(~knots["tma"]["ghost_mask"]))
+        self._n_tma = knots.n_tma
 
         # Kernels in PSD units: acceleration and displacement to fractional
         # frequency, S_tma / (ω c)² and S_oms (ω / c)². Zero at DC.
@@ -157,10 +153,10 @@ class TDI2NoiseModel:
         # log10 S = B @ params + offset (the PSD at DC is never used).
         f_eval = np.where(freq > 0, freq, freq[freq > 0].min())
         B_tma, b_tma = _log_psd_terms(
-            knots["tma"], f_eval, lambda f: psds_from_cfg(f, instru_cfg)[0]
+            knots.tma, f_eval, lambda f: psds_from_cfg(f, knots.instrument)[0]
         )
         B_oms, b_oms = _log_psd_terms(
-            knots["oms"], f_eval, lambda f: psds_from_cfg(f, instru_cfg)[1]
+            knots.oms, f_eval, lambda f: psds_from_cfg(f, knots.instrument)[1]
         )
         self._B_tma, self._b_tma = xp.asarray(B_tma), xp.asarray(b_tma)
         self._B_oms, self._b_oms = xp.asarray(B_oms), xp.asarray(b_oms)
@@ -180,24 +176,22 @@ class TDI2NoiseModel:
 # ── Composition ───────────────────────────────────────────────────────────────
 
 
-def _taper_seeds(knots: dict) -> list[np.ndarray]:
+def _taper_seeds(knots: Knots) -> list[np.ndarray]:
     """Spectra at which the taper locates the bins it convolves: the knot
     values, then each component on its own (the other lowered by 30 dex)."""
-    seed = free_knot_values(knots)
-    n_tma = int(np.sum(~knots["tma"]["ghost_mask"]))
+    seed = knots.free_values
     tma_only, oms_only = seed.copy(), seed.copy()
-    tma_only[n_tma:] -= 30.0
-    oms_only[:n_tma] -= 30.0
+    tma_only[knots.n_tma :] -= 30.0
+    oms_only[: knots.n_tma] -= 30.0
     return [seed, tma_only, oms_only]
 
 
 def build_data_model(
     freq: np.ndarray,
     ltts: np.ndarray,
-    knots: dict,
+    knots: Knots,
     xp: Any = np,
     *,
-    instru_cfg: dict | None = None,
     processing: dict[str, Any] | None = None,
     taper: dict[str, Any] | None = None,
     n_samples: int | None = None,
@@ -213,8 +207,6 @@ def build_data_model(
 
     Parameters
     ----------
-    instru_cfg : dict, optional
-        Instrument settings for :class:`TDI2NoiseModel`.
     processing : dict, optional
         Filter and decimation applied to the data
         (:func:`lisa_noise.io.read.read_processing_kwargs`); adds a
@@ -226,7 +218,7 @@ def build_data_model(
     method, patch_tol, kernel_tol
         Options of the :class:`~lisa_noise.modelled.window.WindowedModel`.
     """
-    make = partial(TDI2NoiseModel, ltts=ltts, knots=knots, xp=xp, instru_cfg=instru_cfg)
+    make = partial(TDI2NoiseModel, ltts=ltts, knots=knots, xp=xp)
     if processing:
         make = partial(ConditionedModel, make, processing=processing, xp=xp)
     if not taper:

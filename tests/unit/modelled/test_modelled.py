@@ -3,6 +3,10 @@ import numpy as np
 
 from lisa_noise.modelled.knots import build_knots, psds_from_cfg
 
+from lisa_noise.config import load_config
+
+INSTRUMENT = load_config()["modelled"]["instrument"]
+
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -19,7 +23,7 @@ def science_freq():
 
 @pytest.fixture
 def knots_dict(freq):
-    return build_knots(freq)
+    return build_knots(freq, INSTRUMENT)
 
 
 @pytest.fixture
@@ -42,18 +46,20 @@ def mock_data():
 
 class TestPsdsFromCfg:
     def test_output_shapes(self, science_freq):
-        S_tma, S_oms = psds_from_cfg(science_freq)
+        S_tma, S_oms = psds_from_cfg(science_freq, INSTRUMENT)
         assert S_tma.shape == science_freq.shape
         assert S_oms.shape == science_freq.shape
 
     def test_values_positive(self, science_freq):
-        S_tma, S_oms = psds_from_cfg(science_freq)
+        S_tma, S_oms = psds_from_cfg(science_freq, INSTRUMENT)
         assert np.all(S_tma > 0)
         assert np.all(S_oms > 0)
 
     def test_cfg_override(self, science_freq):
-        S_tma_default, _ = psds_from_cfg(science_freq)
-        S_tma_loud, _ = psds_from_cfg(science_freq, {"testmass_asds": 1e-14})
+        S_tma_default, _ = psds_from_cfg(science_freq, INSTRUMENT)
+        S_tma_loud, _ = psds_from_cfg(
+            science_freq, {**INSTRUMENT, "testmass_asds": 1e-14}
+        )
         assert np.all(S_tma_loud > S_tma_default)
 
 
@@ -61,37 +67,46 @@ class TestPsdsFromCfg:
 
 
 class TestBuildKnots:
-    def test_output_keys(self, knots_dict):
-        assert set(knots_dict.keys()) == {"tma", "oms"}
-        for key in ("tma", "oms"):
-            assert set(knots_dict[key].keys()) == {"freq", "log10_value", "ghost_mask"}
-
     def test_shapes_consistent(self, knots_dict):
-        for key in ("tma", "oms"):
-            d = knots_dict[key]
-            n = len(d["freq"])
-            assert d["log10_value"].shape == (n,)
-            assert d["ghost_mask"].shape == (n,)
+        for spline in (knots_dict.tma, knots_dict.oms):
+            n = len(spline.freq)
+            assert spline.log10_value.shape == (n,)
+            assert spline.ghost_mask.shape == (n,)
 
-    def test_ghost_knots_exist(self, knots_dict):
-        for key in ("tma", "oms"):
-            assert knots_dict[key]["ghost_mask"].any(), f"{key}: no ghost knots found"
-
-    def test_free_knots_exist(self, knots_dict):
-        for key in ("tma", "oms"):
-            assert (~knots_dict[key]["ghost_mask"]).any(), f"{key}: no free knots found"
+    def test_ghost_and_free_knots_exist(self, knots_dict):
+        for spline in (knots_dict.tma, knots_dict.oms):
+            assert spline.ghost_mask.any() and (~spline.ghost_mask).any()
 
     def test_ghost_knots_outside_science_band(self, knots_dict):
         f_lo, f_hi = 1e-4, 1e-1
-        for key in ("tma", "oms"):
-            d = knots_dict[key]
-            ghost_freqs = d["freq"][d["ghost_mask"]]
+        for spline in (knots_dict.tma, knots_dict.oms):
+            ghost_freqs = spline.freq[spline.ghost_mask]
             assert np.all((ghost_freqs < f_lo) | (ghost_freqs > f_hi))
 
+    def test_parameter_order_is_tma_then_oms(self, knots_dict):
+        n_tma = int((~knots_dict.tma.ghost_mask).sum())
+        n_oms = int((~knots_dict.oms.ghost_mask).sum())
+        assert knots_dict.n_tma == n_tma
+        assert knots_dict.free_values.shape == (n_tma + n_oms,)
+        np.testing.assert_array_equal(
+            knots_dict.free_values[:n_tma], knots_dict.tma.free_values
+        )
+        assert knots_dict.param_names == [f"tma_{i}" for i in range(n_tma)] + [
+            f"oms_{i}" for i in range(n_oms)
+        ]
+
+    def test_dict_round_trip(self, knots_dict):
+        back = type(knots_dict).from_dict(knots_dict.to_dict())
+        for a, b in ((back.tma, knots_dict.tma), (back.oms, knots_dict.oms)):
+            np.testing.assert_array_equal(a.freq, b.freq)
+            np.testing.assert_array_equal(a.log10_value, b.log10_value)
+            np.testing.assert_array_equal(a.ghost_mask, b.ghost_mask)
+        assert back.instrument == knots_dict.instrument
+
     def test_n_oms_knots(self, freq):
-        knots_dict = build_knots(freq, n_oms_knots=5)
+        knots_dict = build_knots(freq, INSTRUMENT, n_oms_knots=5)
         # 5 free OMS knots + 2 ghost = 7 total
-        assert len(knots_dict["oms"]["freq"]) == 7
+        assert len(knots_dict.oms.freq) == 7
 
 
 # ── XYZNoiseModel ─────────────────────────────────────────────────────────────
@@ -110,11 +125,11 @@ class TestTDI2NoiseModel:
     @pytest.fixture
     def x0(self, knots_dict):
         """Initial parameter vector from knot values."""
-        tma, oms = knots_dict["tma"], knots_dict["oms"]
+        tma, oms = knots_dict.tma, knots_dict.oms
         return np.concatenate(
             [
-                tma["log10_value"][~tma["ghost_mask"]],
-                oms["log10_value"][~oms["ghost_mask"]],
+                tma.log10_value[~tma.ghost_mask],
+                oms.log10_value[~oms.ghost_mask],
             ]
         )
 
@@ -158,15 +173,12 @@ def rfft_grid():
 
 @pytest.fixture(scope="module")
 def rfft_knots(rfft_grid):
-    return build_knots(rfft_grid, science_band=(1e-3, 1e-1))
+    return build_knots(rfft_grid, INSTRUMENT, science_band=(1e-3, 1e-1))
 
 
 @pytest.fixture(scope="module")
 def rfft_x0(rfft_knots):
-    tma, oms = rfft_knots["tma"], rfft_knots["oms"]
-    return np.concatenate(
-        [tma["log10_value"][~tma["ghost_mask"]], oms["log10_value"][~oms["ghost_mask"]]]
-    )
+    return rfft_knots.free_values
 
 
 @pytest.fixture(scope="module")
@@ -319,12 +331,12 @@ class TestWindowedTDI2NoiseModel:
         freq_full = np.fft.rfftfreq(N_SAMPLES, DELTA_T)
         sel = (freq_full >= band[0]) & (freq_full <= band[1])
         grid = freq_full[sel]
-        knots = build_knots(grid, science_band=band)
-        tma, oms = knots["tma"], knots["oms"]
+        knots = build_knots(grid, INSTRUMENT, science_band=band)
+        tma, oms = knots.tma, knots.oms
         params = np.concatenate(
             [
-                tma["log10_value"][~tma["ghost_mask"]],
-                oms["log10_value"][~oms["ghost_mask"]],
+                tma.log10_value[~tma.ghost_mask],
+                oms.log10_value[~oms.ghost_mask],
             ]
         )
         w = _tukey()
@@ -333,7 +345,7 @@ class TestWindowedTDI2NoiseModel:
         i_lo = int(np.nonzero(sel)[0][0])
         assert i_lo > 2 * M
         wide = freq_full[i_lo - M : int(np.nonzero(sel)[0][-1]) + M + 1]
-        assert wide[0] > tma["freq"].min() and wide[-1] < tma["freq"].max()
+        assert wide[0] > tma.freq.min() and wide[-1] < tma.freq.max()
         ltts = ltts_at_epochs(const_ltts, 0.0)
         C_wide = np.asarray(TDI2NoiseModel(wide, ltts, knots)(wide, params))
 

@@ -1,29 +1,101 @@
 # Licensed under an apache style license -- see LICENSE.md
 """Knot placement and starting values for the TMA and OMS noise splines."""
 
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
 import numpy as np
 
-_COMPONENTS = ("tma", "oms")
 
-
-def psds_from_cfg(freq, instru_cfg=None):
+def psds_from_cfg(freq, instrument: dict):
     """Parametric TMA (m²/s⁴/Hz) and OMS (m²/Hz) PSDs at ``freq``.
 
-    ``instru_cfg`` overrides the ``modelled.instrument`` package defaults.
+    ``instrument`` is the ``modelled.instrument`` section of a loaded config.
     """
-    from lisa_noise.config import load_config
-
-    cfg = {**load_config()["modelled"]["instrument"], **(instru_cfg or {})}
     S_tma = (
-        cfg["testmass_asds"] ** 2
-        * (1 + (cfg["testmass_fknees"] / freq) ** 2)
-        * (1 + (freq / cfg["testmass_fbreak"]) ** 4)
+        instrument["testmass_asds"] ** 2
+        * (1 + (instrument["testmass_fknees"] / freq) ** 2)
+        * (1 + (freq / instrument["testmass_fbreak"]) ** 4)
     )
-    S_oms = cfg["oms_sci_carrier_asds"] ** 2 * (1 + (cfg["oms_fknees"] / freq) ** 4)
+    S_oms = instrument["oms_sci_carrier_asds"] ** 2 * (
+        1 + (instrument["oms_fknees"] / freq) ** 4
+    )
     return S_tma, S_oms
 
 
-def build_knots(freq, science_band=(1e-4, 1e-1), instru_cfg=None, n_oms_knots=8):
+@dataclass(frozen=True)
+class SplineKnots:
+    """The knots of one log10 PSD spline, all ``(n_knots,)`` arrays.
+
+    ``ghost_mask`` is True for the knots held fixed (those outside the band).
+    """
+
+    freq: np.ndarray
+    log10_value: np.ndarray
+    ghost_mask: np.ndarray
+
+    @property
+    def free_values(self) -> np.ndarray:
+        """Starting log10 PSDs at the free knots."""
+        return self.log10_value[~self.ghost_mask]
+
+
+@dataclass(frozen=True)
+class Knots:
+    """The TMA and OMS splines of the modelled noise.
+
+    The parameter vector of the model is the free TMA values followed by the
+    free OMS values; this class is the one place that order is defined.
+    ``instrument`` holds the settings of the parametric PSDs the knots were
+    started from, which the model follows beyond the ghost knots.
+    """
+
+    tma: SplineKnots
+    oms: SplineKnots
+    instrument: dict
+
+    @property
+    def n_tma(self) -> int:
+        """Number of free TMA knots: where the parameter vector splits."""
+        return int(np.sum(~self.tma.ghost_mask))
+
+    @property
+    def free_values(self) -> np.ndarray:
+        """Starting parameter vector."""
+        return np.concatenate([self.tma.free_values, self.oms.free_values])
+
+    @property
+    def param_names(self) -> list[str]:
+        """Name of each parameter: ``tma_0, …, oms_0, …``."""
+        n_oms = self.free_values.size - self.n_tma
+        return [f"tma_{i}" for i in range(self.n_tma)] + [
+            f"oms_{i}" for i in range(n_oms)
+        ]
+
+    def to_dict(self) -> dict:
+        """Plain nested dictionary, for the result file."""
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, record: dict) -> Knots:
+        """Inverse of :meth:`to_dict`."""
+
+        def spline(d):
+            return SplineKnots(
+                np.asarray(d["freq"], dtype=float),
+                np.asarray(d["log10_value"], dtype=float),
+                np.asarray(d["ghost_mask"], dtype=bool),
+            )
+
+        return cls(
+            spline(record["tma"]), spline(record["oms"]), dict(record["instrument"])
+        )
+
+
+def build_knots(
+    freq, instrument: dict, science_band=(1e-4, 1e-1), n_oms_knots: int = 8
+) -> Knots:
     """Knot frequencies and starting log10 PSDs for the two splines.
 
     TMA knots are concentrated around the turning point of its PSD (~8 mHz);
@@ -34,18 +106,12 @@ def build_knots(freq, science_band=(1e-4, 1e-1), instru_cfg=None, n_oms_knots=8)
     ----------
     freq : (Nf,) array
         Frequencies in Hz (only used to locate the TMA turning point).
+    instrument : dict
+        The ``modelled.instrument`` section of a loaded config.
     science_band : (f_min, f_max)
         Band in Hz the free knots span.
-    instru_cfg : dict, optional
-        Instrument settings for :func:`psds_from_cfg`.
     n_oms_knots : int
         Number of OMS knots in the band.
-
-    Returns
-    -------
-    dict
-        ``"tma"`` and ``"oms"``, each with ``"freq"``, ``"log10_value"`` and
-        ``"ghost_mask"`` (True for the fixed ghost knots), all ``(n_knots,)``.
     """
     f_lo, f_hi = science_band
 
@@ -54,7 +120,7 @@ def build_knots(freq, science_band=(1e-4, 1e-1), instru_cfg=None, n_oms_knots=8)
     # are closest together around f_turn, with two more between there and each
     # band edge.
     band = freq[(freq >= f_lo) & (freq <= f_hi)]
-    f_turn = band[np.argmin(psds_from_cfg(band, instru_cfg)[0])]
+    f_turn = band[np.argmin(psds_from_cfg(band, instrument)[0])]
     below_turn = np.geomspace(f_lo, 0.3 * f_turn, 3)[1:]
     around_turn = [0.5 * f_turn, f_turn, 2.0 * f_turn]
     above_turn = np.geomspace(3.0 * f_turn, f_hi, 3)[:-1]
@@ -64,31 +130,11 @@ def build_knots(freq, science_band=(1e-4, 1e-1), instru_cfg=None, n_oms_knots=8)
 
     # 2. For each spline: add a ghost knot either side of the band, and start
     # every knot at the parametric PSD. A knot outside the band is fixed.
-    knots = {}
-    for i, (comp, in_band) in enumerate((("tma", tma_freq), ("oms", oms_freq))):
+    splines = []
+    for i, in_band in enumerate((tma_freq, oms_freq)):
         knot_freq = np.unique([0.7 * f_lo, *in_band, 1.5 * f_hi])  # sorted
-        parametric_psd = psds_from_cfg(knot_freq, instru_cfg)[i]  # (S_tma, S_oms)[i]
+        parametric_psd = psds_from_cfg(knot_freq, instrument)[i]  # (S_tma, S_oms)[i]
         # the 1e-10 keeps a knot at the band edge free despite round-off
         outside = (knot_freq < f_lo * (1 - 1e-10)) | (knot_freq > f_hi * (1 + 1e-10))
-        knots[comp] = {
-            "freq": knot_freq,
-            "log10_value": np.log10(parametric_psd),
-            "ghost_mask": outside,
-        }
-    return knots
-
-
-def free_knot_values(knots: dict) -> np.ndarray:
-    """log10 PSDs at the free (non-ghost) knots, TMA then OMS."""
-    return np.concatenate(
-        [knots[comp]["log10_value"][~knots[comp]["ghost_mask"]] for comp in _COMPONENTS]
-    )
-
-
-def free_param_names(knots: dict) -> list[str]:
-    """Names of the free knot values, TMA then OMS."""
-    return [
-        f"{comp}_{i}"
-        for comp in _COMPONENTS
-        for i in range(int((~knots[comp]["ghost_mask"]).sum()))
-    ]
+        splines.append(SplineKnots(knot_freq, np.log10(parametric_psd), outside))
+    return Knots(*splines, dict(instrument))

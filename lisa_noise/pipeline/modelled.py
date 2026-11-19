@@ -14,7 +14,7 @@ from lisa_noise.modelled.compute_covariance import (
     describe,
     ltts_at_epochs,
 )
-from lisa_noise.modelled.knots import build_knots, free_param_names
+from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.modelled.prior import build_bounds
 from lisa_noise.pipeline.pipeline import _PIPELINE_TYPES, Pipeline, SetupData
@@ -35,8 +35,8 @@ class ModelledPipeline(Pipeline):
 
         knots = build_knots(
             segment.freq,
+            cfg["instrument"],
             science_band=science_band,
-            instru_cfg=cfg["instrument"],
             n_oms_knots=int(cfg["knots"]["n_oms_knots"]),
         )
         ltts = ltts_at_epochs(segment.ltts, segment.t0, duration, n_ltt_epochs)
@@ -58,7 +58,7 @@ class ModelledPipeline(Pipeline):
             model_callable=model,
             x0=x0,
             bounds=bounds,
-            param_names=free_param_names(knots),
+            param_names=knots.param_names,
             mask=mask,
             geometry={
                 "t0": float(segment.t0),
@@ -66,7 +66,7 @@ class ModelledPipeline(Pipeline):
                 "duration": duration,
                 "n_ltt_epochs": n_ltt_epochs,
             },
-            output_extras={"knots": knots, "data_model": settings},
+            output_extras={"knots": knots.to_dict(), "data_model": settings},
         )
 
     def _null_mask(self, cfg, segment, ltts, knots, x0, tapered) -> np.ndarray | None:
@@ -121,7 +121,6 @@ def data_model_settings(cfg: dict, segment: SegmentData) -> dict[str, Any]:
             f"in the data file: config {dict(in_config)}, file {dict(in_file)}."
         )
     return {
-        "instru_cfg": dict(cfg["instrument"]),
         "processing": segment.processing_kwargs if response["enabled"] else None,
         "taper": dict(taper) if window["enabled"] else None,
         "n_samples": int(segment.n_samples),

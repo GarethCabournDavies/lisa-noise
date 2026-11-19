@@ -3,11 +3,11 @@
 
 import numpy as np
 
-from lisa_noise.modelled.knots import free_knot_values
+from lisa_noise.modelled.knots import Knots
 from lisa_noise.types import Bounds
 
 
-def build_bounds(knots: dict, width: float = 4.0) -> tuple[Bounds, np.ndarray]:
+def build_bounds(knots: Knots, width: float = 4.0) -> tuple[Bounds, np.ndarray]:
     """Uniform prior box and starting point for the free knot values.
 
     The starting point ``x0`` is the log10 PSD at each free knot (TMA then
@@ -18,5 +18,5 @@ def build_bounds(knots: dict, width: float = 4.0) -> tuple[Bounds, np.ndarray]:
     -------
     (lower, upper), x0
     """
-    x0 = free_knot_values(knots)
+    x0 = knots.free_values
     return (x0 - width / 2.0, x0 + width / 2.0), x0

@@ -16,6 +16,10 @@ from lisa_noise.modelled.response import (
     decimation_taps,
 )
 
+from lisa_noise.config import load_config
+
+INSTRUMENT = load_config()["modelled"]["instrument"]
+
 FS_IN, FS_OUT = 4.0, 0.5  # decimate by 8
 N_OUT, DT_OUT = 2**14, 1.0 / FS_OUT  # one segment on the decimated grid
 # The band reaches Nyquist (as with MojitoProcessor's defaults), so the k = −1
@@ -58,9 +62,7 @@ def _processing(filter_kwargs=None, downsample=True):
 
 
 def _free_params(knots):
-    return np.concatenate(
-        [knots[c]["log10_value"][~knots[c]["ghost_mask"]] for c in ("tma", "oms")]
-    )
+    return knots.free_values
 
 
 def test_response_is_identity_without_conditioning(grid):
@@ -82,7 +84,7 @@ def test_filter_response_matches_scipy(grid):
 
 
 def test_model_without_response_is_unchanged(grid, ltt_data):
-    knots = build_knots(grid, science_band=BAND)
+    knots = build_knots(grid, INSTRUMENT, science_band=BAND)
     p = _free_params(knots)
     ltts = ltts_at_epochs(ltt_data, 0.0)
     plain = TDI2NoiseModel(grid, ltts, knots)
@@ -99,7 +101,7 @@ def test_alias_fold_matches_brute_force(grid, ltt_data):
     with the conjugate where the alias came from a negative frequency.
     """
     proc = _processing({"highpass_cutoff": 1e-3, "order": 2})
-    knots = build_knots(grid, science_band=BAND)
+    knots = build_knots(grid, INSTRUMENT, science_band=BAND)
     p = _free_params(knots)
     p = p + np.linspace(-0.3, 0.3, p.size)  # off the seed
     ltts = ltts_at_epochs(ltt_data, 0.0)
@@ -134,7 +136,7 @@ def test_alias_fold_matches_brute_force(grid, ltt_data):
 def test_windowed_with_response_self_check(grid, ltt_data):
     """Patches agree with the exact convolution of ``R C + A`` at the seed."""
     proc = _processing({"highpass_cutoff": 1e-3, "lowpass_cutoff": 0.2, "order": 2})
-    knots = build_knots(grid, science_band=BAND)
+    knots = build_knots(grid, INSTRUMENT, science_band=BAND)
     p = _free_params(knots)
     ltts = ltts_at_epochs(ltt_data, 0.0)
     kw = dict(taper=TAPER, n_samples=N_OUT, delta_t=DT_OUT, processing=proc)
@@ -162,7 +164,7 @@ def test_jax_parity_with_response(grid, ltt_data):
 
     jax.config.update("jax_enable_x64", True)
     proc = _processing({"highpass_cutoff": 1e-3, "order": 2})
-    knots = build_knots(grid, science_band=BAND)
+    knots = build_knots(grid, INSTRUMENT, science_band=BAND)
     p = _free_params(knots)
     kw = dict(taper=TAPER, n_samples=N_OUT, delta_t=DT_OUT, processing=proc)
     ltts = ltts_at_epochs(ltt_data, 0.0)

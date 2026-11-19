@@ -9,7 +9,11 @@ from lisa_noise.modelled.compute_covariance import (
     ltts_at_epochs,
 )
 from lisa_noise.modelled.knots import build_knots
-from lisa_noise.types import PipelineResult
+from lisa_noise.types import SCHEMA_VERSION, PipelineResult
+
+from lisa_noise.config import load_config
+
+INSTRUMENT = load_config()["modelled"]["instrument"]
 
 
 @pytest.fixture
@@ -19,7 +23,7 @@ def freq():
 
 @pytest.fixture
 def knots_dict(freq):
-    return build_knots(freq)
+    return build_knots(freq, INSTRUMENT)
 
 
 @pytest.fixture
@@ -37,10 +41,7 @@ def mock_data():
 
 
 def _free_params(knots_dict):
-    tma, oms = knots_dict["tma"], knots_dict["oms"]
-    return np.concatenate(
-        [tma["log10_value"][~tma["ghost_mask"]], oms["log10_value"][~oms["ghost_mask"]]]
-    )
+    return knots_dict.free_values
 
 
 def _make_result(
@@ -54,14 +55,9 @@ def _make_result(
     ltts=None,
 ):
     """Build a modelled PipelineResult mirroring ModelledPipeline.setup_model/save."""
-    tma, oms = knots_dict["tma"], knots_dict["oms"]
-    n_tma = int((~tma["ghost_mask"]).sum())
-    n_oms = int((~oms["ghost_mask"]).sum())
-    param_names = [f"tma_{i}" for i in range(n_tma)] + [
-        f"oms_{i}" for i in range(n_oms)
-    ]
+    param_names = knots_dict.param_names
     return PipelineResult(
-        schema_version="1",
+        schema_version=SCHEMA_VERSION,
         model_name="modelled",
         segment_idx=segment_idx,
         method="mle",
@@ -75,7 +71,7 @@ def _make_result(
             **(geometry or {}),
         },
         extras={
-            "knots": knots_dict,
+            "knots": knots_dict.to_dict(),
             "data_model": data_model or {},
         },
     )
@@ -150,10 +146,9 @@ def test_windowed_result_roundtrip(tmp_path, mock_data):
     n_samples, delta_t = 2**16, 0.25
     freq_full = np.fft.rfftfreq(n_samples, delta_t)
     freq = freq_full[(freq_full >= 1e-3) & (freq_full <= 1e-1)]
-    knots_dict = build_knots(freq, science_band=(1e-3, 1e-1))
+    knots_dict = build_knots(freq, INSTRUMENT, science_band=(1e-3, 1e-1))
     params = _free_params(knots_dict)
     settings = {
-        "instru_cfg": {"testmass_asds": 3.0e-15},
         "processing": None,
         "taper": {"window": "tukey", "alpha": 0.2},
         "n_samples": n_samples,
@@ -176,7 +171,7 @@ def test_windowed_result_roundtrip(tmp_path, mock_data):
     stored = loaded.extras["data_model"]
     assert stored["taper"] == {"window": "tukey", "alpha": 0.2}
     assert stored["processing"] is None
-    assert stored["instru_cfg"]["testmass_asds"] == 3.0e-15
+    assert loaded.extras["knots"]["instrument"] == INSTRUMENT
 
     combined = tmp_path / "combined.h5"
     collect_segments(str(out_dir), str(combined))
@@ -237,3 +232,24 @@ def test_ltt_averaged_geometry_roundtrip(tmp_path, freq, knots_dict):
         rtol=1e-10,
         atol=1e-30,
     )
+
+
+def test_other_schema_versions_are_refused(tmp_path, freq, knots_dict, mock_data):
+    """A file with another layout version fails with a clear message."""
+    import h5py
+
+    model = TDI2NoiseModel(freq, ltts_at_epochs(mock_data, 0.0), knots_dict)
+    result = _make_result(knots_dict, model, _free_params(knots_dict), 0, 0.0)
+    path = tmp_path / "run" / "segment_0.h5"
+    path.parent.mkdir()
+    write_inference_result(str(path), result)
+    assert read_inference_result(str(path)).schema_version == SCHEMA_VERSION
+
+    with h5py.File(path, "a") as f:
+        f.attrs["schema_version"] = "1"
+    with pytest.raises(ValueError, match="layout version '1'"):
+        read_inference_result(str(path))
+    combined = tmp_path / "combined.h5"
+    collect_segments(str(path.parent), str(combined))
+    with pytest.raises(ValueError, match="layout version '1'"):
+        get_XYZ_cov(str(combined), freq, time=0.0)

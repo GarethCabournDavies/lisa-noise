@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import jax.numpy as jnp
 
+from lisa_noise.modelled.knots import Knots, SplineKnots
 from lisa_noise.modelled.prior import build_bounds
 from lisa_noise.inference.mle import (
     MLEResult,
@@ -17,19 +18,21 @@ from lisa_noise.inference.mle import (
 
 @pytest.fixture
 def knots():
-    """Minimal knots dict: 2 free TMA knots, 2 free OMS knots, ghost knots at edges."""
-    return {
-        "tma": {
-            "freq": np.array([5e-5, 1e-3, 1e-2, 2e-1]),
-            "log10_value": np.array([-28.0, -27.0, -27.0, -27.0]),
-            "ghost_mask": np.array([True, False, False, True]),
-        },
-        "oms": {
-            "freq": np.array([5e-5, 1e-3, 5e-2, 2e-1]),
-            "log10_value": np.array([-21.0, -21.0, -21.0, -21.0]),
-            "ghost_mask": np.array([True, False, False, True]),
-        },
-    }
+    """Minimal knots: 2 free TMA knots, 2 free OMS knots, ghost knots at edges."""
+    ghost = np.array([True, False, False, True])
+    return Knots(
+        tma=SplineKnots(
+            np.array([5e-5, 1e-3, 1e-2, 2e-1]),
+            np.array([-28.0, -27.0, -27.0, -27.0]),
+            ghost,
+        ),
+        oms=SplineKnots(
+            np.array([5e-5, 1e-3, 5e-2, 2e-1]),
+            np.array([-21.0, -21.0, -21.0, -21.0]),
+            ghost,
+        ),
+        instrument={},
+    )
 
 
 def _simple_bounds(ndim: int, half_width: float = 10.0):
@@ -60,13 +63,13 @@ class TestBuildBounds:
 
     def test_x0_length_equals_n_free_knots(self, knots):
         _, x0 = build_bounds(knots)
-        n_free = sum((~knots[k]["ghost_mask"]).sum() for k in ("tma", "oms"))
+        n_free = sum((~k.ghost_mask).sum() for k in (knots.tma, knots.oms))
         assert len(x0) == n_free
 
     def test_x0_matches_free_knot_log10_values(self, knots):
         _, x0 = build_bounds(knots)
-        tma_vals = knots["tma"]["log10_value"][~knots["tma"]["ghost_mask"]]
-        oms_vals = knots["oms"]["log10_value"][~knots["oms"]["ghost_mask"]]
+        tma_vals = knots.tma.log10_value[~knots.tma.ghost_mask]
+        oms_vals = knots.oms.log10_value[~knots.oms.ghost_mask]
         np.testing.assert_array_equal(x0, np.concatenate([tma_vals, oms_vals]))
 
     def test_bounds_are_x0_plus_minus_half_the_width(self, knots):
@@ -76,8 +79,8 @@ class TestBuildBounds:
 
     def test_ghost_knots_excluded(self, knots):
         (lb, ub), x0 = build_bounds(knots)
-        n_ghost = sum(knots[k]["ghost_mask"].sum() for k in ("tma", "oms"))
-        n_total = sum(len(knots[k]["freq"]) for k in ("tma", "oms"))
+        n_ghost = sum(k.ghost_mask.sum() for k in (knots.tma, knots.oms))
+        n_total = sum(len(k.freq) for k in (knots.tma, knots.oms))
         assert len(x0) == n_total - n_ghost
         assert len(lb) == len(x0)
 

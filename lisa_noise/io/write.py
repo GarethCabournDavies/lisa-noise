@@ -133,9 +133,9 @@ def write_mle(
     science_band : (float, float), optional
         ``(f_low, f_high)`` science-band limits in Hz.
     """
-    tma, oms = knots["tma"], knots["oms"]
-    tma_freqs = tma["freq"][~tma["ghost_mask"]]
-    oms_freqs = oms["freq"][~oms["ghost_mask"]]
+    tma, oms = knots.tma, knots.oms
+    tma_freqs = tma.freq[~tma.ghost_mask]
+    oms_freqs = oms.freq[~oms.ghost_mask]
     n_free_tma = len(tma_freqs)
     n_free_oms = len(oms_freqs)
 
