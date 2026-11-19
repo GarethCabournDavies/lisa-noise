@@ -94,7 +94,9 @@ def test_read_inference_result_roundtrip(tmp_path, freq, knots_dict, mock_data):
     np.testing.assert_allclose(loaded.geometry["ltts"], model.ltts)
 
 
-def test_get_XYZ_inst_cov_matches_in_memory_model(tmp_path, freq, knots_dict, mock_data):
+def test_get_XYZ_inst_cov_matches_in_memory_model(
+    tmp_path, freq, knots_dict, mock_data
+):
     model = TDI2NoiseModel(freq, ltts_at_epochs(mock_data, 0.0), knots_dict)
     params = _free_params(knots_dict)
     expected = model(freq, params)
