@@ -55,7 +55,9 @@ def test_disabled_layers_are_none():
 def test_config_taper_is_the_fallback_and_must_agree_with_the_file():
     in_file = {"window": "tukey", "alpha": 0.05}
     # no record in the file: the config entry is used
-    fallback = data_model_settings(_cfg(window_kwargs={"window": "hann"}), _segment(None))
+    fallback = data_model_settings(
+        _cfg(window_kwargs={"window": "hann"}), _segment(None)
+    )
     assert fallback["taper"] == {"window": "hann"}
     # an identical entry is accepted
     settings = data_model_settings(_cfg(window_kwargs=dict(in_file)), _segment())

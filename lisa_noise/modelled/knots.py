@@ -168,6 +168,18 @@ def knots_record(knots: dict) -> dict[str, list]:
     return record
 
 
+def knots_from_record(record: dict) -> dict:
+    """The knot layout from :func:`knots_record`, as ``build_knots`` returns it."""
+    return {
+        comp: {
+            "freq": np.asarray(record[f"{comp}_freq"]),
+            "log10_value": np.asarray(record[f"{comp}_log10_value"]),
+            "ghost_mask": np.asarray(record[f"{comp}_ghost_mask"]).astype(bool),
+        }
+        for comp in ("tma", "oms")
+    }
+
+
 def free_param_names(knots: dict) -> list[str]:
     """Names of the free knot values, TMA then OMS."""
     return [

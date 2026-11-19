@@ -7,11 +7,7 @@ import scipy.signal as sg
 from lisa_noise.modelled.compute_covariance import (
     TDI2NoiseModel,
     build_data_model,
-    _frozen_kernels,
-    _interpolate_ltts,
-    _parametric_extensions,
-    _spline_terms,
-    _unit_conversions,
+    ltts_at_epochs,
 )
 from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.response import (
@@ -19,7 +15,6 @@ from lisa_noise.modelled.response import (
     conditioning_response,
     decimation_taps,
 )
-from lisa_noise.spline import eval_spline_from_basis
 
 FS_IN, FS_OUT = 4.0, 0.5  # decimate by 8
 N_OUT, DT_OUT = 2**14, 1.0 / FS_OUT  # one segment on the decimated grid
@@ -89,7 +84,7 @@ def test_filter_response_matches_scipy(grid):
 def test_model_without_response_is_unchanged(grid, ltt_data):
     knots = build_knots(grid, science_band=BAND)
     p = _free_params(knots)
-    ltts = _interpolate_ltts(ltt_data, 0.0)
+    ltts = ltts_at_epochs(ltt_data, 0.0)
     plain = TDI2NoiseModel(grid, ltts, knots)
     with_resp = build_data_model(grid, ltts, knots, processing=None)
     np.testing.assert_array_equal(plain(grid, p), with_resp(grid, p))
@@ -107,8 +102,7 @@ def test_alias_fold_matches_brute_force(grid, ltt_data):
     knots = build_knots(grid, science_band=BAND)
     p = _free_params(knots)
     p = p + np.linspace(-0.3, 0.3, p.size)  # off the seed
-    n_tma = int((~knots["tma"]["ghost_mask"]).sum())
-    ltts = _interpolate_ltts(ltt_data, 0.0)
+    ltts = ltts_at_epochs(ltt_data, 0.0)
     model = build_data_model(grid, ltts, knots, processing=proc)
     C_cond = model(grid, p)
     C_inst = model.inner(grid, p)
@@ -116,17 +110,9 @@ def test_alias_fold_matches_brute_force(grid, ltt_data):
     def C_at(g):
         """Instrument covariance at positive frequencies ``g`` (any order)."""
         order = np.argsort(g)
-        gs = g[order]
-        _, K_tma, K_oms = _frozen_kernels(gs, ltts)
-        c_tma, c_oms = _unit_conversions(gs)
-        ext_tma, ext_oms = _parametric_extensions(knots, gs, None)
-        B_t, b_t = _spline_terms(knots["tma"], gs, ext_tma)
-        B_o, b_o = _spline_terms(knots["oms"], gs, ext_oms)
-        S_t = 10.0 ** eval_spline_from_basis(B_t, b_t, p[:n_tma])
-        S_o = 10.0 ** eval_spline_from_basis(B_o, b_o, p[n_tma:])
-        C = (S_t * c_tma)[:, None, None] * K_tma + (S_o * c_oms)[:, None, None] * K_oms
-        out = np.empty_like(C)
-        out[order] = C
+        out = np.empty((g.size, 3, 3), dtype=complex)
+        if g.size:
+            out[order] = TDI2NoiseModel(g[order], ltts, knots)(None, p)
         return out
 
     n_full = int(round(N_OUT * FS_IN / FS_OUT))  # samples at the Level-1 rate
@@ -150,7 +136,7 @@ def test_windowed_with_response_self_check(grid, ltt_data):
     proc = _processing({"highpass_cutoff": 1e-3, "lowpass_cutoff": 0.2, "order": 2})
     knots = build_knots(grid, science_band=BAND)
     p = _free_params(knots)
-    ltts = _interpolate_ltts(ltt_data, 0.0)
+    ltts = ltts_at_epochs(ltt_data, 0.0)
     kw = dict(taper=TAPER, n_samples=N_OUT, delta_t=DT_OUT, processing=proc)
     model = build_data_model(grid, ltts, knots, **kw)
     exact = build_data_model(grid, ltts, knots, method="exact", **kw)
@@ -179,7 +165,7 @@ def test_jax_parity_with_response(grid, ltt_data):
     knots = build_knots(grid, science_band=BAND)
     p = _free_params(knots)
     kw = dict(taper=TAPER, n_samples=N_OUT, delta_t=DT_OUT, processing=proc)
-    ltts = _interpolate_ltts(ltt_data, 0.0)
+    ltts = ltts_at_epochs(ltt_data, 0.0)
     m_np = build_data_model(grid, ltts, knots, **kw)
     m_jx = build_data_model(grid, ltts, knots, jnp, **kw)
     a = m_np(grid, p)

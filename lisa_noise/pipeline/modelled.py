@@ -51,7 +51,9 @@ class ModelledPipeline(Pipeline):
         bounds, x0 = build_bounds(
             knots, prior_width_dominant=width, prior_width_subdominant=width
         )
-        mask = self._null_mask(cfg, segment, ltts, knots, x0, tapered=bool(settings["taper"]))
+        mask = self._null_mask(
+            cfg, segment, ltts, knots, x0, tapered=bool(settings["taper"])
+        )
 
         return SetupData(
             model_name="modelled",
