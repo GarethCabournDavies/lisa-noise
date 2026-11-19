@@ -54,6 +54,8 @@ class SegmentData:
         Filter and decimation settings recorded by the processing step, as
         returned by :func:`lisa_noise.io.read.read_processing_kwargs`
         (``fs_in``, ``fs_out``, ``filter``, ``downsample``), or ``None``.
+    science_band
+        ``(f_min, f_max)`` in Hz that ``freq`` and ``data_xyz`` were cropped to.
     """
 
     segment_idx: int
@@ -66,6 +68,7 @@ class SegmentData:
     ltts: Any
     window_kwargs: dict[str, Any] | None = None
     processing_kwargs: dict[str, Any] | None = None
+    science_band: tuple[float, float] | None = None
 
 
 # Layout of the result file. Raise it whenever a file written by the previous

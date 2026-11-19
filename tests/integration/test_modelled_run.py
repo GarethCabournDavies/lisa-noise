@@ -3,7 +3,7 @@
 
 Simulate tapered XYZ noise from a known instrument model, write it as a
 MojitoProcessor processed file, then: fit → result file → collect →
-``get_XYZ_cov`` / ``get_XYZ_data_cov`` → whiteness of the data.
+``get_XYZ_inst_cov`` / ``get_XYZ_cov`` → whiteness of the data.
 """
 
 from argparse import Namespace
@@ -16,8 +16,8 @@ from lisa_noise.cli.lisa_noise_pipe import cmd_collect, cmd_run
 from lisa_noise.config import load_config
 from lisa_noise.diagnostics.verify import whitened_residual, whiteness_summary
 from lisa_noise.io.read import (
+    get_XYZ_inst_cov,
     get_XYZ_cov,
-    get_XYZ_data_cov,
     load_segment,
     read_inference_result,
 )
@@ -122,7 +122,7 @@ def test_result_file_is_written_and_readable(run):
 def test_fitted_covariance_recovers_the_truth(run):
     """The fitted XYZ PSDs match the simulated ones away from the nulls."""
     freq, truth = run["freq"], run["cov_true"]
-    fitted = get_XYZ_cov(run["combined"], freq, time=T0)
+    fitted = get_XYZ_inst_cov(run["combined"], freq, time=T0)
     assert fitted.shape == truth.shape
     psd_fit = np.real(np.diagonal(fitted, axis1=1, axis2=2))
     psd_true = np.real(np.diagonal(truth, axis1=1, axis2=2))
@@ -135,7 +135,7 @@ def test_fitted_covariance_recovers_the_truth(run):
 
 def test_data_covariance_whitens_the_data(run):
     """Whitened by the data covariance, the data follow the expected law."""
-    freq, cov_data = get_XYZ_data_cov(run["combined"], time=T0)
+    freq, cov_data = get_XYZ_cov(run["combined"], time=T0)
     segment = load_segment(run["data_file"], 0, BAND)
     np.testing.assert_allclose(freq, segment.freq)
     assert cov_data.shape == (freq.size, 3, 3)
@@ -145,3 +145,24 @@ def test_data_covariance_whitens_the_data(run):
     # q follows Gamma(3, 1): mean 3 with standard error sqrt(3 / n)
     assert abs(summary["mean"] - 3.0) < 5.0 * summary["std_error"]
     assert summary["ks_p"] > 1e-3
+
+
+def test_setup_model_is_usable_on_its_own(run):
+    """The public entry point for a likelihood in another analysis."""
+    from lisa_noise.likelihood.likelihood import log_likelihood
+    from lisa_noise.pipeline.modelled import setup_model
+
+    segment = load_segment(run["data_file"], 0, BAND)
+    setup = setup_model(segment)  # package defaults
+    assert segment.science_band == BAND
+    assert setup.x0.size == len(setup.param_names)
+    logl = log_likelihood(
+        setup.x0,
+        segment.freq,
+        segment.data_xyz,
+        setup.model_callable,
+        segment.n_samples,
+        segment.delta_t,
+        mask=setup.mask,
+    )
+    assert np.isfinite(logl) and logl > -1e299

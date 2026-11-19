@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from lisa_noise.config import load_config
 from lisa_noise.modelled.compute_covariance import (
     TDI2NoiseModel,
     build_data_model,
@@ -27,73 +28,91 @@ class ModelledPipeline(Pipeline):
     """Fit TMA and OMS spline PSDs to one segment through the XYZ covariance."""
 
     def setup_model(self, segment: SegmentData, xp: Any) -> SetupData:
-        """Knots → data model → prior bounds → null mask."""
-        cfg = self.config["modelled"]
-        science_band = self._science_band()
-        duration = float(segment.n_samples * segment.delta_t)
-        n_ltt_epochs = int(cfg["geometry"]["n_ltt_epochs"])
+        return setup_model(segment, self.config, xp)
 
-        knots = build_knots(
-            segment.freq,
-            cfg["instrument"],
-            science_band=science_band,
-            n_oms_knots=int(cfg["knots"]["n_oms_knots"]),
-        )
-        ltts = ltts_at_epochs(segment.ltts, segment.t0, duration, n_ltt_epochs)
 
-        # The settings the model is built from are stored with the result.
-        settings = data_model_settings(cfg, segment)
-        model = build_data_model(segment.freq, ltts, knots, xp, **settings)
-        for line in describe(model):
-            logger.info("[segment %d] %s", self.segment_idx, line)
+def setup_model(
+    segment: SegmentData, config: dict | None = None, xp: Any = np
+) -> SetupData:
+    """The modelled noise model of a segment, ready for a likelihood.
 
-        bounds, x0 = build_bounds(knots, float(self.config["prior"]["width_dex"]))
-        mask = self._null_mask(
-            cfg, segment, ltts, knots, x0, tapered=bool(settings["taper"])
-        )
+    Knots → data model → prior bounds → null mask.
 
-        return SetupData(
-            model_name="modelled",
-            science_band=science_band,
-            model_callable=model,
-            x0=x0,
-            bounds=bounds,
-            param_names=knots.param_names,
-            mask=mask,
-            geometry={
-                "t0": float(segment.t0),
-                "ltts": ltts[0] if n_ltt_epochs == 1 else ltts,
-                "duration": duration,
-                "n_ltt_epochs": n_ltt_epochs,
-            },
-            output_extras={"knots": knots.to_dict(), "data_model": settings},
-        )
+    Parameters
+    ----------
+    segment
+        Output of :func:`lisa_noise.io.read.load_segment`.
+    config
+        Output of :func:`lisa_noise.config.load_config`; the package defaults
+        if not given.
+    xp
+        ``numpy`` or ``jax.numpy``.
+    """
+    if config is None:
+        config = load_config()
+    cfg = config["modelled"]
+    science_band = segment.science_band
+    duration = float(segment.n_samples * segment.delta_t)
+    n_ltt_epochs = int(cfg["geometry"]["n_ltt_epochs"])
 
-    def _null_mask(self, cfg, segment, ltts, knots, x0, tapered) -> np.ndarray | None:
-        """Mask of the bins to keep, found on the untapered instrument covariance
-        so it does not depend on the taper (leakage fills the nulls)."""
-        options = dict(cfg["mask"])
-        if not options.pop("enabled"):
-            if not tapered:
-                logger.warning(
-                    "[segment %d] Null mask disabled with the untapered covariance: "
-                    "the model is singular at the TDI nulls where the data have a "
-                    "leaked floor, and the fit will be badly biased. Enable "
-                    "modelled.windowed_covariance or re-enable the mask.",
-                    self.segment_idx,
-                )
-            return None
-        instrument = TDI2NoiseModel(segment.freq, ltts, knots)
-        mask = build_likelihood_mask(
-            segment.freq, instrument(segment.freq, x0), **options
-        )
-        logger.info(
-            "[segment %d] Null mask excludes %d of %d bins",
-            self.segment_idx,
-            int((~mask).sum()),
-            int(mask.size),
-        )
-        return mask
+    knots = build_knots(
+        segment.freq,
+        cfg["instrument"],
+        science_band=science_band,
+        n_oms_knots=int(cfg["knots"]["n_oms_knots"]),
+    )
+    ltts = ltts_at_epochs(segment.ltts, segment.t0, duration, n_ltt_epochs)
+
+    # The settings the model is built from are stored with the result.
+    settings = data_model_settings(cfg, segment)
+    model = build_data_model(segment.freq, ltts, knots, xp, **settings)
+    for line in describe(model):
+        logger.info("[segment %d] %s", segment.segment_idx, line)
+
+    bounds, x0 = build_bounds(knots, float(config["prior"]["width_dex"]))
+    mask = _null_mask(cfg, segment, ltts, knots, x0, tapered=bool(settings["taper"]))
+
+    return SetupData(
+        model_name="modelled",
+        science_band=science_band,
+        model_callable=model,
+        x0=x0,
+        bounds=bounds,
+        param_names=knots.param_names,
+        mask=mask,
+        geometry={
+            "t0": float(segment.t0),
+            "ltts": ltts[0] if n_ltt_epochs == 1 else ltts,
+            "duration": duration,
+            "n_ltt_epochs": n_ltt_epochs,
+        },
+        output_extras={"knots": knots.to_dict(), "data_model": settings},
+    )
+
+
+def _null_mask(cfg, segment, ltts, knots, x0, tapered) -> np.ndarray | None:
+    """Mask of the bins to keep, found on the untapered instrument covariance
+    so it does not depend on the taper (leakage fills the nulls)."""
+    options = dict(cfg["mask"])
+    if not options.pop("enabled"):
+        if not tapered:
+            logger.warning(
+                "[segment %d] Null mask disabled with the untapered covariance: "
+                "the model is singular at the TDI nulls where the data have a "
+                "leaked floor, and the fit will be badly biased. Enable "
+                "modelled.windowed_covariance or re-enable the mask.",
+                segment.segment_idx,
+            )
+        return None
+    instrument = TDI2NoiseModel(segment.freq, ltts, knots)
+    mask = build_likelihood_mask(segment.freq, instrument(segment.freq, x0), **options)
+    logger.info(
+        "[segment %d] Null mask excludes %d of %d bins",
+        segment.segment_idx,
+        int((~mask).sum()),
+        int(mask.size),
+    )
+    return mask
 
 
 def data_model_settings(cfg: dict, segment: SegmentData) -> dict[str, Any]:

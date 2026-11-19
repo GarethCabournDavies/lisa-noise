@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from lisa_noise.io.read import get_XYZ_cov, read_inference_result
+from lisa_noise.io.read import get_XYZ_inst_cov, read_inference_result
 from lisa_noise.io.write import collect_segments, write_inference_result
 from lisa_noise.modelled.compute_covariance import (
     TDI2NoiseModel,
@@ -94,7 +94,7 @@ def test_read_inference_result_roundtrip(tmp_path, freq, knots_dict, mock_data):
     np.testing.assert_allclose(loaded.geometry["ltts"], model.ltts)
 
 
-def test_get_XYZ_cov_matches_in_memory_model(tmp_path, freq, knots_dict, mock_data):
+def test_get_XYZ_inst_cov_matches_in_memory_model(tmp_path, freq, knots_dict, mock_data):
     model = TDI2NoiseModel(freq, ltts_at_epochs(mock_data, 0.0), knots_dict)
     params = _free_params(knots_dict)
     expected = model(freq, params)
@@ -107,12 +107,12 @@ def test_get_XYZ_cov_matches_in_memory_model(tmp_path, freq, knots_dict, mock_da
     combined = tmp_path / "combined.h5"
     collect_segments(str(out_dir), str(combined))
 
-    C = get_XYZ_cov(str(combined), freq, time=0.0)
+    C = get_XYZ_inst_cov(str(combined), freq, time=0.0)
     assert C.shape == (len(freq), 3, 3)
     np.testing.assert_allclose(C, expected, rtol=1e-10, atol=1e-30)
 
 
-def test_get_XYZ_cov_picks_nearest_t0(tmp_path, freq, knots_dict, mock_data):
+def test_get_XYZ_inst_cov_picks_nearest_t0(tmp_path, freq, knots_dict, mock_data):
     model = TDI2NoiseModel(freq, ltts_at_epochs(mock_data, 0.0), knots_dict)
     params = _free_params(knots_dict)
 
@@ -131,15 +131,15 @@ def test_get_XYZ_cov_picks_nearest_t0(tmp_path, freq, knots_dict, mock_data):
     combined = tmp_path / "combined.h5"
     collect_segments(str(out_dir), str(combined))
 
-    C0 = get_XYZ_cov(str(combined), freq, time=10.0)  # nearest t0=0
-    C1 = get_XYZ_cov(str(combined), freq, time=9.9e5)  # nearest t0=1e6
+    C0 = get_XYZ_inst_cov(str(combined), freq, time=10.0)  # nearest t0=0
+    C1 = get_XYZ_inst_cov(str(combined), freq, time=9.9e5)  # nearest t0=1e6
 
     np.testing.assert_allclose(C0, model(freq, params), rtol=1e-10, atol=1e-30)
     np.testing.assert_allclose(C1, model(freq, params + 2.0), rtol=1e-10, atol=1e-30)
 
 
 def test_windowed_result_roundtrip(tmp_path, mock_data):
-    """The data-model settings persist, get_XYZ_cov stays untapered, and the
+    """The data-model settings persist, get_XYZ_inst_cov stays untapered, and the
     taper-convolved model can be rebuilt from the file alone."""
     from lisa_noise.modelled.from_result import data_model_from_result, mle_params
 
@@ -175,7 +175,7 @@ def test_windowed_result_roundtrip(tmp_path, mock_data):
 
     combined = tmp_path / "combined.h5"
     collect_segments(str(out_dir), str(combined))
-    C_instrument = get_XYZ_cov(str(combined), freq, time=0.0)
+    C_instrument = get_XYZ_inst_cov(str(combined), freq, time=0.0)
     np.testing.assert_allclose(
         C_instrument, instrument(freq, params), rtol=1e-10, atol=1e-30
     )
@@ -183,10 +183,10 @@ def test_windowed_result_roundtrip(tmp_path, mock_data):
     C_w = data_model_from_result(loaded, freq)(freq, mle_params(loaded))
     np.testing.assert_allclose(C_w, model(freq, params), rtol=1e-10, atol=1e-30)
 
-    # get_XYZ_data_cov rebuilds the same model on the segment's own grid
-    from lisa_noise.io.read import get_XYZ_data_cov
+    # get_XYZ_cov rebuilds the same model on the segment's own grid
+    from lisa_noise.io.read import get_XYZ_cov
 
-    f_band, C_band = get_XYZ_data_cov(str(combined), time=0.0)
+    f_band, C_band = get_XYZ_cov(str(combined), time=0.0)
     expected = build_data_model(f_band, ltts, knots_dict, **settings)(f_band, params)
     np.testing.assert_allclose(C_band, expected, rtol=1e-10, atol=1e-30)
 
@@ -252,4 +252,4 @@ def test_other_schema_versions_are_refused(tmp_path, freq, knots_dict, mock_data
     combined = tmp_path / "combined.h5"
     collect_segments(str(path.parent), str(combined))
     with pytest.raises(ValueError, match="layout version '1'"):
-        get_XYZ_cov(str(combined), freq, time=0.0)
+        get_XYZ_inst_cov(str(combined), freq, time=0.0)
