@@ -339,6 +339,8 @@ class TestWindowedTDI2NoiseModel:
 
         model = self._model(grid, const_ltts, knots, taper=TUKEY, method=method)
         C_w = np.asarray(model(grid, params))
+        # "patches" scales the bins it does not convolve, good to patch_tol
+        rtol = 1e-9 if method == "exact" else 5 * model.info["patch_tol"]
         # Probes at the band edges and in the interior, away from the TDI
         # nulls (there the reference sum, truncated at ±M, is the less accurate
         # side: the kernel tail matters relative to a null floor).
@@ -356,10 +358,10 @@ class TestWindowedTDI2NoiseModel:
             got_aet = U_AET @ got @ U_AET.T
             for ch in range(3):  # A, E, T auto-spectra, each to its own precision
                 assert got_aet[ch, ch].real == pytest.approx(
-                    ref_aet[ch, ch].real, rel=1e-9
+                    ref_aet[ch, ch].real, rel=rtol
                 )
             np.testing.assert_allclose(
-                got, ref, rtol=1e-9, atol=1e-12 * np.abs(ref).max()
+                got, ref, rtol=rtol, atol=1e-12 * np.abs(ref).max()
             )
 
     def test_ltt_epoch_averaging(self, rfft_grid, rfft_knots, rfft_x0):
