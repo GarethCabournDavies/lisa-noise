@@ -34,11 +34,9 @@ modelled:
   # Bins near TDI-2 PSD/CSD nulls are masked to avoid near-singular covariances.
   mask:
     enabled:              true   # false: no bins are excluded from the likelihood
-    n_buffer:             100    # bins masked either side of each null centre
-    min_null_depth:       100.0  # auto-PSD null detection threshold (ratio)
-    min_null_depth_cross: 10.0   # cross-PSD null detection threshold (ratio)
-    cluster_tolerance:    10     # detections within this many bins are merged
-    search_window:        20     # bins searched around each cluster centre
+    n_buffer:             100    # bins left out either side of each null
+    min_null_depth:       100.0  # depth of a PSD null: factor below its surroundings
+    min_null_depth_cross: 10.0   # the same for the cross-spectra
 
 
   # ── Geometry ──────────────────────────────────────────────────────────────────
