@@ -32,7 +32,9 @@ def load_config(*paths: str | Path) -> dict[str, Any]:
     Returns
     -------
     dict
-        Plain Python dict; no OmegaConf types leak out.
+        Plain Python dict; no OmegaConf types leak out. Relative
+        ``general.input_file`` and ``general.output_directory`` are resolved
+        against the directory of the last config file.
 
     Raises
     ------
@@ -48,8 +50,22 @@ def load_config(*paths: str | Path) -> dict[str, Any]:
             f"Invalid configuration: {exc}. This usually means a key is "
             "misspelled or not defined in the package defaults."
         ) from exc
-    config = OmegaConf.to_container(merged, resolve=True)
-    return config  # type: ignore[arg-type, return-value]
+    config: dict[str, Any] = OmegaConf.to_container(merged, resolve=True)  # type: ignore[assignment]
+    if paths:
+        _resolve_paths(config["general"], Path(paths[-1]).expanduser().resolve().parent)
+    return config
+
+
+def _resolve_paths(general: dict[str, Any], config_dir: Path) -> None:
+    """Make the input and output paths absolute, relative to the config file.
+
+    The same config then means the same files from any working directory
+    (the submit host, a cluster job, ``collect``).
+    """
+    for key in ("input_file", "output_directory"):
+        if general.get(key):
+            path = Path(str(general[key])).expanduser()
+            general[key] = str((config_dir / path).resolve())
 
 
 def validate_config(config: dict[str, Any]) -> None:

@@ -475,3 +475,18 @@ class TestResolveNSegments:
         _make_data_file(data_file, 2)
         config = {"general": {"n_segments": "ALL", "input_file": str(data_file)}}
         assert _resolve_n_segments(config) == 2
+
+
+def test_relative_paths_resolve_against_the_config_file(tmp_path, monkeypatch):
+    """Not against the working directory, which differs between submit and job."""
+    from lisa_noise.config import load_config
+
+    conf = tmp_path / "conf"
+    conf.mkdir()
+    (conf / "c.yaml").write_text(
+        "general:\n  input_file: ../data/in.h5\n  output_directory: out\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    general = load_config("conf/c.yaml")["general"]
+    assert general["input_file"] == str(tmp_path.resolve() / "data" / "in.h5")
+    assert general["output_directory"] == str(conf.resolve() / "out")
