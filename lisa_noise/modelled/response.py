@@ -27,6 +27,11 @@ from typing import Any
 import numpy as np
 from scipy import signal
 
+# An alias order is kept if it adds more than this fraction to a PSD of the
+# conditioned covariance, in any bin, at the seed parameters. With a good
+# anti-alias filter only the first fold (k = −1) does.
+ALIAS_TOL = 1e-8
+
 # Designs of ``MojitoProcessor.process.sigprocess.SignalProcessor.filter``.
 FILTER_DESIGNS = {
     "butterworth": signal.butter,
@@ -111,6 +116,9 @@ class ConditionedModel:
         Conditioning record, see :func:`lisa_noise.io.read.read_processing_kwargs`.
     xp : module, optional
         ``numpy`` or ``jax.numpy``.
+    seeds : sequence of arrays, optional
+        Parameter vectors at which negligible alias orders are found and
+        dropped (see ``ALIAS_TOL``). Without them every order is kept.
     """
 
     name = "response"
@@ -121,6 +129,7 @@ class ConditionedModel:
         freq: np.ndarray,
         processing: dict[str, Any],
         xp: Any = np,
+        seeds: Any = (),
     ) -> None:
         freq = np.asarray(freq, dtype=float)
         fs_out = float(processing["fs_out"])
@@ -141,25 +150,48 @@ class ConditionedModel:
             weight = np.where(freq > 0, conditioning_response(source, processing), 0.0)
             if weight.any():
                 model = make_model(source[::-1] if k < 0 else source)
-                self._aliases.append((model, xp.asarray(weight)[:, None, None], k < 0))
+                self._aliases.append((k, model, xp.asarray(weight)[:, None, None]))
+        if len(seeds):
+            self._drop_negligible_aliases(seeds)
 
         in_band = response[freq > 0]
         self.info = {
             "fs_in": float(processing["fs_in"]),
             "fs_out": fs_out,
-            "alias_orders": orders,
+            "alias_orders": [k for k, _, _ in self._aliases],
             "response_min": float(in_band.min()),
             "response_max": float(in_band.max()),
         }
 
+    def _alias(self, alias: tuple, params: Any) -> Any:
+        """The term one alias order adds to the covariance."""
+        k, model, weight = alias
+        C = model(None, params)
+        if k < 0:  # source frequency is negative: C(−f) = conj C(f)
+            C = self._xp.conj(C[::-1])
+        return weight * C
+
+    def _drop_negligible_aliases(self, seeds: Any) -> None:
+        """Keep the orders adding more than ``ALIAS_TOL`` to a PSD at a seed."""
+
+        def psds(C):
+            return np.einsum("fii->fi", np.asarray(C)).real
+
+        totals = [psds(self(None, seed)) for seed in seeds]
+        self._aliases = [
+            alias
+            for alias in self._aliases
+            if any(
+                (psds(self._alias(alias, seed)) > ALIAS_TOL * total).any()
+                for seed, total in zip(seeds, totals)
+            )
+        ]
+
     def __call__(self, freq_array: Any, params: Any) -> Any:
         """Conditioned covariance ``(Nf, 3, 3)``; ``freq_array`` is ignored."""
         C = self._response * self.inner(None, params)
-        for model, weight, negative in self._aliases:
-            alias = model(None, params)
-            if negative:  # source frequency is negative: C(−f) = conj C(f)
-                alias = self._xp.conj(alias[::-1])
-            C = C + weight * alias
+        for alias in self._aliases:
+            C = C + self._alias(alias, params)
         return C
 
     def describe(self) -> str:

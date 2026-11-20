@@ -176,9 +176,10 @@ class TDI2NoiseModel:
 # ── Composition ───────────────────────────────────────────────────────────────
 
 
-def _taper_seeds(knots: Knots) -> list[np.ndarray]:
-    """Spectra at which the taper locates the bins it convolves: the knot
-    values, then each component on its own (the other lowered by 30 dex)."""
+def _seeds(knots: Knots) -> list[np.ndarray]:
+    """Spectra at which the wrappers decide what can be left out (alias
+    orders, bins to convolve): the knot values, then each component on its
+    own (the other lowered by 30 dex)."""
     seed = knots.free_values
     tma_only, oms_only = seed.copy(), seed.copy()
     tma_only[knots.n_tma :] -= 30.0
@@ -219,14 +220,16 @@ def build_data_model(
         Options of the :class:`~lisa_noise.modelled.window.WindowedModel`.
     """
     make = partial(TDI2NoiseModel, ltts=ltts, knots=knots, xp=xp)
+    seeds = _seeds(knots)
     if processing:
-        make = partial(ConditionedModel, make, processing=processing, xp=xp)
+        make = partial(
+            ConditionedModel, make, processing=processing, xp=xp, seeds=seeds
+        )
     if not taper:
         return make(freq)
     if n_samples is None or delta_t is None:
         raise ValueError("n_samples and delta_t are required with a taper.")
     window = build_window(taper["window"], int(n_samples), taper.get("alpha"))
-    seeds = _taper_seeds(knots)
     return WindowedModel(
         make, freq, window, float(delta_t), seeds, xp, method, patch_tol, kernel_tol
     )

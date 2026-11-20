@@ -1,5 +1,8 @@
 """Conditioning response (filter + decimation) and aliased power."""
 
+import time
+from functools import partial
+
 import numpy as np
 import pytest
 import scipy.signal as sg
@@ -11,6 +14,7 @@ from lisa_noise.modelled.compute_covariance import (
 )
 from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.response import (
+    ConditionedModel,
     alias_offsets,
     conditioning_response,
     decimation_taps,
@@ -131,6 +135,49 @@ def test_alias_fold_matches_brute_force(grid, ltt_data):
     np.testing.assert_allclose(C_cond, expected, rtol=1e-9, atol=0)
     # the instrument covariance is untouched by the response
     np.testing.assert_allclose(C_inst, C_at(grid), rtol=1e-12)
+
+
+def test_negligible_alias_orders_are_dropped(grid, ltt_data):
+    """With MojitoProcessor's anti-alias filter only the first fold is evaluated."""
+    proc = _processing({"highpass_cutoff": 1e-3, "order": 2})
+    proc["downsample"]["kaiser_window"] = 31.0
+    knots = build_knots(grid, INSTRUMENT, science_band=BAND)
+    ltts = ltts_at_epochs(ltt_data, 0.0)
+    pruned = build_data_model(grid, ltts, knots, processing=proc)
+    assert pruned.info["alias_orders"] == [-1]
+
+    every_order = ConditionedModel(
+        partial(TDI2NoiseModel, ltts=ltts, knots=knots), grid, proc
+    )
+    assert len(every_order.info["alias_orders"]) > 1
+    p = _free_params(knots) + np.linspace(-0.3, 0.3, knots.free_values.size)
+    np.testing.assert_allclose(pruned(grid, p), every_order(grid, p), rtol=1e-12)
+
+
+def _call_time(model, params, repeats=20):
+    """Fastest of ``repeats`` calls, in seconds."""
+    times = []
+    for _ in range(repeats):
+        start = time.perf_counter()
+        model(None, params)
+        times.append(time.perf_counter() - start)
+    return min(times)
+
+
+def test_decimation_does_not_slow_the_model(grid, ltt_data):
+    """A decimated model costs one extra fold, not one per alias order.
+
+    Here the instrument model takes about three times longer with the fold
+    and thirteen times longer with every order evaluated.
+    """
+    proc = _processing({"highpass_cutoff": 1e-3, "order": 2})
+    proc["downsample"]["kaiser_window"] = 31.0
+    knots = build_knots(grid, INSTRUMENT, science_band=BAND)
+    ltts = ltts_at_epochs(ltt_data, 0.0)
+    p = _free_params(knots)
+    plain = _call_time(TDI2NoiseModel(grid, ltts, knots), p)
+    decimated = _call_time(build_data_model(grid, ltts, knots, processing=proc), p)
+    assert decimated < 6.0 * plain
 
 
 def test_windowed_with_response_self_check(grid, ltt_data):
