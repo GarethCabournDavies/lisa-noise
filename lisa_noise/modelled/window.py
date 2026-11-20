@@ -1,43 +1,16 @@
 # Licensed under an apache style license -- see LICENSE.md
-"""Spectral window kernels and the taper-convolved ("windowed") covariance.
+"""Taper-convolved ("windowed") covariance.
 
-The time series handed to the likelihood are tapered before the FFT,
-``d = rfft(w · x)``. For a stationary process with one-sided cross-spectral
-matrix ``C(f)`` the exact variance of every frequency bin of the tapered data
-is the circular convolution of ``C`` with the squared spectral window
-(Burke et al., "Zurückbleiben bitte", Eq. 91)::
+The data are tapered before the FFT, ``d = rfft(w · x)``, so the covariance of
+frequency bin ``i`` is the model covariance convolved with the squared
+spectral window (Burke et al., "Zurückbleiben bitte", Eq. 91)::
 
-    E[d_i d_i†] = (N / 2Δt) · Σ_p k[i − p] · C(f_p),      k[m] = |W[m]|² / N²
+    C_w[i] = Σ_m k[m] · C[i − m],      k[m] = |fft(w)[m]|² / N²
 
-with ``W = fft(w)``, the sum running over the full two-sided DFT grid
-(index mod ``N``) and ``C(−f) = conj C(f)`` entry-wise. The kernel ``k`` is
-real and even with ``Σ_m k[m] = mean(w²)`` and ``k[0] = mean(w)²``. Every
-XYZ channel shares the same taper, so the same scalar kernel convolves each of
-the nine entries of the 3×3 matrix; a real even kernel preserves Hermiticity
-and positive semi-definiteness bin by bin. A rectangular window gives
-``k = δ`` and the convolution is the identity.
-
-Two convolution helpers cover the two geometries that occur:
-
-``windowed_covariance``
-    A one-sided stack anchored at DC (bins ``0 .. P``). Uses ``hfft`` /
-    ``ihfft``, which place the conjugate negative frequencies at ``n_fft − j``
-    exactly as the two-sided DFT grid does, so leakage across DC is included.
-``linear_windowed_covariance``
-    A stack on an interior bin range far (more than the kernel half-width)
-    from DC, where the mirrored negative frequencies cannot contribute: a
-    plain zero-padded convolution.
-
-Both are array-backend agnostic and safe under ``jax.jit`` / ``jax.grad``.
-
-Where the kernel matters
-------------------------
-Away from sharp spectral structure ``C`` is constant over the kernel width and
-``k ⊛ C = mean(w²) · C`` to high accuracy. Leakage only reshapes the covariance
-where ``C`` changes over tens of bins: at the TDI transfer nulls and at the
-steep low-frequency band edge. :func:`leakage_regions` locates those bins by
-comparing the exact convolution with the scaled covariance, so the per-call
-convolution can be confined to a few short patches.
+with ``C(−f) = conj C(f)``. Where ``C`` is smooth over the width of ``k`` this
+is just ``mean(w²) · C``. It differs at the TDI nulls and at the steep
+low-frequency end, so :class:`WindowedModel` scales every bin and convolves
+only the patches of bins where the two differ.
 """
 
 from __future__ import annotations
@@ -46,296 +19,275 @@ from typing import Any
 
 import numpy as np
 from scipy.fft import next_fast_len
+from scipy.ndimage import maximum_filter1d
+from scipy.signal import get_window
 
-# Positions of the six unique entries of a Hermitian 3×3 matrix in the
-# ``(..., 6)`` column layout used below: three real diagonals, three
-# upper-triangle complex entries.
-_UPPER = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
+WINDOW_METHODS = ("patches", "exact")
 
+# Longest patch, in kernel half-widths. An FFT's round-off is set by the
+# loudest bin it contains, so short transforms protect the quiet bins.
+MAX_PATCH = 3
 
-# ── Window construction ───────────────────────────────────────────────────────
+# Flattened 3×3 positions of the diagonal and upper triangle, and of the lower.
+_UPPER, _LOWER = [0, 4, 8, 1, 2, 5], [3, 6, 7]
 
-
-def build_window(name: str, n_samples: int, alpha: float | None = None) -> np.ndarray:
-    """Rebuild the time-domain taper applied by ``MojitoProcessor``.
-
-    Mirrors ``SignalProcessor.apply_window`` so the taper used on the data
-    can be reconstructed from the ``window_kwargs`` recorded in the processed
-    HDF5 file. Default ``alpha`` values follow ``MojitoProcessor.process``
-    (``tukey``: 0.025, ``planck``: 0.05), which is what applies when the record
-    carries no explicit ``alpha``.
-
-    Parameters
-    ----------
-    name : str
-        One of ``"tukey"``, ``"planck"``, ``"hann"``, ``"hamming"``,
-        ``"blackman"``, ``"blackmanharris"`` or ``"rectangular"`` (no taper).
-    n_samples : int
-        Number of time-domain samples of the segment.
-    alpha : float, optional
-        Taper fraction for ``tukey`` / ``planck``.
-
-    Returns
-    -------
-    (n_samples,) ndarray
-    """
-    from scipy.signal.windows import blackman, blackmanharris, hamming, hann, tukey
-
-    key = str(name).lower()
-    n = int(n_samples)
-    if key == "tukey":
-        return tukey(n, alpha=0.025 if alpha is None else float(alpha))
-    if key == "planck":
-        from MojitoProcessor.process.sigprocess import planck_window
-
-        return planck_window(n, alpha=0.05 if alpha is None else float(alpha))
-    if key == "hann":
-        return hann(n)
-    if key == "hamming":
-        return hamming(n)
-    if key == "blackman":
-        return blackman(n)
-    if key == "blackmanharris":
-        return blackmanharris(n)
-    if key in {"rectangular", "boxcar", "none"}:
-        return np.ones(n)
-    raise ValueError(
-        f"Unknown window {name!r}. Choose from tukey, planck, hann, hamming, "
-        "blackman, blackmanharris, rectangular."
-    )
-
-
-# ── Spectral kernel ───────────────────────────────────────────────────────────
-
-
-def spectral_kernel(window: np.ndarray, n_bins: int | None = None) -> np.ndarray:
-    """Squared spectral window ``k[m] = |W[m]|² / N²`` on the rfft lags.
-
-    ``W = fft(w)``. The kernel is real, even and ``N``-periodic, so the
-    one-sided lags ``m = 0 .. N//2`` returned here determine it everywhere.
-    ``Σ_m k[m]`` over the full two-sided grid equals ``mean(w²)`` (Parseval)
-    and ``k[0] = mean(w)²``.
-
-    Parameters
-    ----------
-    window : (N,) array
-        Time-domain taper.
-    n_bins : int, optional
-        Number of lags to return (default: all ``N//2 + 1``).
-    """
-    w = np.asarray(window, dtype=float)
-    n = w.size
-    k = np.abs(np.fft.rfft(w)) ** 2 / float(n) ** 2
-    return k if n_bins is None else k[: int(n_bins)]
-
-
-def kernel_sum(kernel: np.ndarray, n_samples: int) -> float:
-    """Two-sided sum ``Σ_m k[m]`` of a one-sided kernel (equals ``mean(w²)``)."""
-    k = np.asarray(kernel, dtype=float)
-    total = k[0] + 2.0 * k[1:].sum()
-    if n_samples % 2 == 0 and k.size == n_samples // 2 + 1:
-        total -= k[-1]  # Nyquist lag appears once on the full grid
-    return float(total)
-
-
-def kernel_half_width(kernel: np.ndarray, tol: float = 1e-10) -> int:
-    """Smallest lag ``M`` beyond which the two-sided kernel tail mass is ``< tol``.
-
-    ``Σ_{|m| > M} k[m] / Σ_m k[m] < tol``. Used to size the guard band of the
-    frequency grid on which the model is evaluated before convolution; the
-    kernel itself is never truncated. A rectangular window gives ``M = 0``.
-    """
-    k = np.asarray(kernel, dtype=float)
-    total = k[0] + 2.0 * k[1:].sum()
-    if total <= 0.0:
-        return 0
-    # tail[M] = 2 * Σ_{m > M} k[m]
-    tail = 2.0 * (k[1:].sum() - np.cumsum(k[1:]))
-    tail = np.concatenate([[2.0 * k[1:].sum()], tail])  # tail[0] .. tail[N//2]
-    below = np.nonzero(tail < float(tol) * total)[0]
-    return int(below[0]) if below.size else int(k.size - 1)
-
-
-def kernel_at_lags(kernel: np.ndarray, n_samples: int, lags: np.ndarray) -> np.ndarray:
-    """Evaluate the even, ``N``-periodic kernel at arbitrary integer lags."""
-    k = np.asarray(kernel, dtype=float)
-    m = np.abs(np.asarray(lags, dtype=np.int64)) % int(n_samples)
-    m = np.minimum(m, int(n_samples) - m)
-    if np.any(m >= k.size):
-        raise ValueError("kernel does not cover the requested lags")
-    return k[m]
-
-
-def fft_length(n_grid: int, n_samples: int) -> int:
-    """Transform length for a DC-anchored one-sided grid of ``n_grid`` bins.
-
-    At least ``2 · n_grid`` so the mirrored negative-frequency block never
-    overlaps the positive one, rounded up to a fast FFT size, and never longer
-    than the record (at which point the embedding is the true circulant one).
-    """
-    n_fft = 2 * int(next_fast_len(int(n_grid), real=True))
-    return min(n_fft, int(n_samples))
-
-
-def kernel_fft(kernel: np.ndarray, n_samples: int, n_fft: int) -> np.ndarray:
-    """Real spectrum of the even kernel embedded in a length-``n_fft`` grid.
-
-    Lag ``m`` sits at index ``m`` and lag ``−m`` at ``n_fft − m``. Multiplying
-    the spectrum of a sequence laid out the same way by this and transforming
-    back performs the circular convolution with ``k``.
-    """
-    half = kernel_at_lags(kernel, n_samples, np.arange(n_fft // 2 + 1))
-    return np.fft.hfft(half, int(n_fft))
-
-
-# ── Convolution of covariance stacks ──────────────────────────────────────────
-
-
-def _unique_columns(cov: Any, xp: Any) -> Any:
-    """``(P, 3, 3)`` Hermitian stack → ``(P, 6)`` unique entries."""
-    return xp.stack([cov[:, a, b] for a, b in _UPPER], axis=-1)
-
-
-def _hermitian_from_columns(cols: Any, xp: Any) -> Any:
-    """``(..., 6)`` unique entries → ``(..., 3, 3)`` Hermitian, real diagonal."""
-    d0, d1, d2 = xp.real(cols[..., 0]), xp.real(cols[..., 1]), xp.real(cols[..., 2])
-    c01, c02, c12 = cols[..., 3], cols[..., 4], cols[..., 5]
-    zero = xp.zeros_like(c01)
-    row0 = xp.stack([d0 + zero, c01, c02], axis=-1)
-    row1 = xp.stack([xp.conj(c01), d1 + zero, c12], axis=-1)
-    row2 = xp.stack([xp.conj(c02), xp.conj(c12), d2 + zero], axis=-1)
-    return xp.stack([row0, row1, row2], axis=-2)
-
-
-def symmetrize_hermitian(cov: Any, xp: Any = np) -> Any:
-    """Rebuild a ``(..., 3, 3)`` stack from its upper triangle: exactly
-    Hermitian with a real diagonal, removing roundoff asymmetry."""
-    return _hermitian_from_columns(_unique_columns(cov, xp), xp)
-
-
-# XYZ → AET rotation (rows A, E, T). Constant, so it commutes with any
-# frequency convolution. At low frequency X, Y and Z are almost identical and
-# the XYZ covariance is nearly singular (smallest eigenvalue ~1e-7 of the
-# largest at 1e-4 Hz): independent roundoff on its nine entries is amplified by
-# that factor in the log-determinant. In the AET basis the small eigen-direction
-# lies much closer to an entry (the T entry is within a factor ~250 of the
-# smallest eigenvalue there, versus ~1e7 for the XYZ entries), so the
-# convolution is done in AET and rotated back to XYZ. This only reduces the
-# amplification; the transform splitting in ``compute_covariance`` bounds the
-# roundoff itself. The fit remains in XYZ with the cross-spectra.
+# XYZ → AET (rows A, E, T). At low frequency X, Y and Z are almost equal, so
+# the XYZ covariance is nearly singular and FFT round-off on its entries would
+# swamp its smallest eigenvalue. In AET that eigenvalue is close to the T
+# entry, so the convolution is done in AET and rotated back.
 U_AET = (
     np.array([[-1.0, 0.0, 1.0], [1.0, -2.0, 1.0], [1.0, 1.0, 1.0]])
     / np.sqrt([2.0, 6.0, 3.0])[:, None]
 )
 
 
-def rotate_basis(cov: Any, U: Any, xp: Any = np) -> Any:
-    """``U C Uᵀ`` for every matrix of a ``(..., 3, 3)`` stack (``U`` real)."""
-    return xp.einsum("ab,fbc,dc->fad", U, cov, U)
+def build_window(name: str, n_samples: int, alpha: float | None = None) -> np.ndarray:
+    """The time-domain taper ``MojitoProcessor`` applied, from its recorded kwargs."""
+    name, n = str(name).lower(), int(n_samples)
+    if name in ("rectangular", "boxcar", "none"):
+        return np.ones(n)
+    if name == "planck":
+        from MojitoProcessor.process.sigprocess import planck_window
+
+        return planck_window(n, alpha=0.05 if alpha is None else float(alpha))
+    if name == "tukey":
+        name = ("tukey", 0.025 if alpha is None else float(alpha))
+    return get_window(name, n, fftbins=False)
 
 
-def windowed_covariance(
-    cov_half: Any,
-    kernel_fft: Any,
-    n_fft: int,
-    i_lo: int,
-    i_hi: int,
-    xp: Any = np,
-) -> Any:
-    """Exact taper-convolved covariance on rfft bins ``i_lo .. i_hi``.
+def spectral_kernel(window: np.ndarray) -> np.ndarray:
+    """``k[m] = |fft(w)[m]|² / N²`` at lags ``0 .. N//2`` (``k`` is even)."""
+    return np.abs(np.fft.rfft(window)) ** 2 / window.size**2
+
+
+def kernel_half_width(kernel: np.ndarray, tol: float = 1e-10) -> int:
+    """Smallest lag that leaves a fraction ``tol`` of the kernel sum outside."""
+    inside = 2.0 * np.cumsum(kernel) - kernel[0]  # sum over lags −m .. m
+    return int(np.argmax(inside >= (1.0 - tol) * inside[-1]))
+
+
+def relative_deviation(a: np.ndarray, b: np.ndarray, local_max_bins: int = 0):
+    """Per-bin largest ``|a − b|`` over the 3×3 entries, relative to the PSDs of ``b``.
+
+    With ``local_max_bins`` the PSDs are replaced by their running maximum over
+    ``±local_max_bins``, which measures a null against its surroundings.
+    """
+    psd = np.real(np.diagonal(b, axis1=1, axis2=2))
+    if local_max_bins > 0:
+        psd = maximum_filter1d(psd, 2 * local_max_bins + 1, axis=0, mode="nearest")
+    scale = np.sqrt(psd[:, :, None] * psd[:, None, :])
+    return (np.abs(a - b) / np.maximum(scale, np.finfo(float).tiny)).max(axis=(1, 2))
+
+
+def bins_to_convolve(deviation: np.ndarray, tol: float, half_width: int, i_lo: int):
+    """Mask of the bins where ``deviation > tol``, widened by half the kernel width.
+
+    The low-frequency end grows with the fitted slope, so it is doubled in
+    frequency.
+    """
+    margin = max(half_width // 2, 50)
+    mask = maximum_filter1d(deviation, 2 * margin + 1, mode="constant") > tol
+    if mask[0] and not mask.all():
+        end = int(np.argmin(mask)) - margin  # first bin past the unwidened run
+        mask[: 2 * (end + i_lo) - i_lo] = True
+    return mask
+
+
+def mask_to_patches(mask: np.ndarray, max_len: int) -> list[tuple[int, int]]:
+    """``(start, stop)`` of every run of True, cut into equal parts of at most
+    ``max_len`` bins (short transforms keep the FFT round-off small)."""
+    edges = np.flatnonzero(np.diff(mask.astype(int), prepend=0, append=0))
+    patches = []
+    for a, b in zip(edges[::2], edges[1::2]):
+        cuts = np.linspace(a, b, -(-(b - a) // max_len) + 1).astype(int)
+        patches += zip(cuts[:-1].tolist(), cuts[1:].tolist())
+    return patches
+
+
+class WindowedModel:
+    """Taper-convolved covariance ``k ⊛ C`` of any covariance model.
 
     Parameters
     ----------
-    cov_half : (P+1, 3, 3) array
-        Hermitian covariance stack on the one-sided rfft bins ``0 .. P``
-        (DC row zero). ``P`` must exceed ``i_hi`` by the kernel half-width so
-        that the neglected bins beyond ``P`` cannot leak into the band.
-    kernel_fft : (n_fft,) real array
-        From :func:`kernel_fft`.
-    n_fft : int
-        Transform length from :func:`fft_length`, ``>= 2 (P + 1)`` unless it
-        equals the record length.
-    i_lo, i_hi : int
-        Inclusive rfft-bin range of the returned stack.
-    xp : module
+    make_model : callable
+        ``make_model(freq)`` returns a ``model(freq, params) -> (Nf, 3, 3)``
+        bound to ``freq`` (which may include DC; that row must be zero).
+    freq : (Nf,) array
+        Science grid: a contiguous slice of ``np.fft.rfftfreq(N, delta_t)``.
+    window : (N,) array
+        Time-domain taper applied to the data.
+    delta_t : float
+        Sample interval in seconds.
+    seeds : sequence of arrays
+        Parameter vectors at which the bins to convolve are located. The first
+        is also used for the self-check.
+    xp : module, optional
         ``numpy`` or ``jax.numpy``.
-
-    Returns
-    -------
-    (i_hi − i_lo + 1, 3, 3) complex array, Hermitian with real diagonal.
+    method : {"patches", "exact"}, optional
+        ``"exact"`` convolves every bin.
+    patch_tol : float, optional
+        Relative deviation from ``mean(w²) C`` above which a bin is convolved.
+    kernel_tol : float, optional
+        Fraction of the kernel sum neglected beyond the guard band.
     """
-    cols = _unique_columns(cov_half, xp)  # (P+1, 6)
-    # hfft: Hermitian half-sequence → real full spectrum (negative frequencies
-    # at n_fft − j, zero-padded in between). Real × real, then back.
-    spec = xp.fft.hfft(cols, int(n_fft), axis=0)  # (n_fft, 6) real
-    out = xp.fft.ihfft(spec * kernel_fft[:, None], axis=0)  # (n_fft//2+1, 6)
-    return _hermitian_from_columns(out[int(i_lo) : int(i_hi) + 1], xp)
 
+    name = "window"
 
-def linear_windowed_covariance(
-    cov_ext: Any,
-    kernel_fft: Any,
-    n_fft: int,
-    out_lo: int,
-    out_hi: int,
-    xp: Any = np,
-) -> Any:
-    """Taper-convolved covariance on an interior bin range.
+    def __init__(
+        self,
+        make_model: Any,
+        freq: np.ndarray,
+        window: np.ndarray,
+        delta_t: float,
+        seeds: Any,
+        xp: Any = np,
+        method: str = "patches",
+        patch_tol: float = 1e-5,
+        kernel_tol: float = 1e-10,
+    ) -> None:
+        if method not in WINDOW_METHODS:
+            raise ValueError(f"method must be one of {WINDOW_METHODS}, got {method!r}")
+        freq = np.asarray(freq, dtype=float)
+        window = np.asarray(window, dtype=float)
+        n, n_bins = window.size, freq.size
+        df = 1.0 / (n * delta_t)
+        i_lo = int(round(freq[0] / df))
+        if i_lo < 1 or not np.allclose(
+            freq, df * (i_lo + np.arange(n_bins)), rtol=1e-8
+        ):
+            raise ValueError(
+                "The windowed covariance needs the model frequencies to be a "
+                "contiguous slice of np.fft.rfftfreq(n_samples, delta_t) without DC."
+            )
+        kernel = spectral_kernel(window)
+        half = kernel_half_width(kernel, kernel_tol)
 
-    ``cov_ext`` holds the covariance on a contiguous run of rfft bins that
-    starts more than the kernel half-width above DC, so the conjugate
-    negative frequencies cannot contribute and a zero-padded (linear)
-    convolution is exact up to the neglected kernel tail. ``n_fft`` must be at
-    least twice the run length.
-
-    Returns rows ``out_lo .. out_hi`` (inclusive, local to ``cov_ext``).
-    """
-    cols = _unique_columns(cov_ext, xp)
-    spec = xp.fft.fft(cols, int(n_fft), axis=0)
-    out = xp.fft.ifft(spec * kernel_fft[:, None], axis=0)
-    return _hermitian_from_columns(out[int(out_lo) : int(out_hi) + 1], xp)
-
-
-# ── Where the convolution matters ─────────────────────────────────────────────
-
-
-def relative_deviation(
-    a: np.ndarray, b: np.ndarray, local_max_bins: int = 0
-) -> np.ndarray:
-    """Per-bin max relative deviation of two ``(Nf, 3, 3)`` covariance stacks.
-
-    Entry ``(p, q)`` is normalised by ``sqrt(b_pp b_qq)`` so that cross terms
-    are measured against the corresponding auto-spectra. With
-    ``local_max_bins > 0`` the auto-spectra are first replaced by their running
-    maximum over ``±local_max_bins``: deviations at a null floor are then
-    measured against the surrounding PSD level rather than the floor itself,
-    which is what matters for the likelihood (and where FFT roundoff,
-    ~1e-15 of the loudest bins sharing the transform, would otherwise
-    dominate).
-    """
-    d = np.real(np.diagonal(b, axis1=1, axis2=2))
-    if local_max_bins > 0:
-        from scipy.ndimage import maximum_filter1d
-
-        d = maximum_filter1d(
-            d, size=2 * int(local_max_bins) + 1, axis=0, mode="nearest"
+        # Guard grid: the band plus ``half`` bins either side. Bins below DC or
+        # above Nyquist are the conjugate of their mirror image.
+        bins = np.arange(i_lo - half, i_lo + n_bins + half)
+        mirrored = (bins < 0) | (bins > n // 2)
+        rows, fold = np.unique(
+            np.where(bins > n // 2, n - bins, np.abs(bins)), return_inverse=True
         )
-    scale = np.sqrt(d[:, :, None] * d[:, None, :])
-    rel = np.abs(a - b) / np.maximum(scale, np.finfo(float).tiny)
-    return rel.reshape(rel.shape[0], -1).max(axis=1)
+        grid = rows * df
+        grid[np.searchsorted(rows, bins[half : half + n_bins])] = freq
 
+        self._xp = xp
+        self._scale = float(np.mean(window**2))
+        self._kernel, self._half = kernel, half
+        self._fold, self._mirrored = fold, mirrored
+        self._band = slice(int(fold[half]), int(fold[half]) + n_bins)
+        self.inner = make_model(grid)
 
-def leakage_regions(
-    deviation: np.ndarray, tol: float, merge_gap: int = 0
-) -> list[tuple[int, int]]:
-    """Contiguous runs (inclusive, local indices) where ``deviation > tol``.
+        # Exact convolution at the seeds, and the bins where it differs from
+        # the scaled covariance.
+        max_len = max(MAX_PATCH * half, 64)
+        everything = mask_to_patches(np.ones(n_bins, dtype=bool), max_len)
+        self._set_patches(everything, np)
+        C_seeds = [np.asarray(self.inner(None, s)) for s in seeds]
+        exact = [self._evaluate(C, np) for C in C_seeds]
+        if method == "patches":
+            deviation = np.max(
+                [
+                    relative_deviation(ex, self._scale * C[self._band])
+                    for ex, C in zip(exact, C_seeds)
+                ],
+                axis=0,
+            )
+            mask = bins_to_convolve(deviation, patch_tol, half, i_lo)
+            patches = mask_to_patches(mask, max_len)
+        else:
+            patches = everything
+        self._set_patches(patches, xp)
 
-    Runs separated by fewer than ``merge_gap`` bins are merged.
-    """
-    idx = np.nonzero(np.asarray(deviation) > float(tol))[0]
-    if idx.size == 0:
-        return []
-    breaks = np.nonzero(np.diff(idx) > max(1, int(merge_gap)))[0]
-    starts = np.concatenate([[idx[0]], idx[breaks + 1]])
-    ends = np.concatenate([idx[breaks], [idx[-1]]])
-    return [(int(s), int(e)) for s, e in zip(starts, ends)]
+        check = relative_deviation(
+            np.asarray(self(freq, seeds[0])), exact[0], local_max_bins=max(half, 1)
+        )
+        self.info = {
+            "method": method,
+            "n_samples": int(n),
+            "delta_t": float(delta_t),
+            "i_lo": i_lo,
+            "i_hi": i_lo + n_bins - 1,
+            "half_width": half,
+            "kernel_sum": self._scale,
+            "patch_tol": float(patch_tol),
+            "patches": [(a + i_lo, b + i_lo - 1) for a, b in patches],
+            "patch_bins": sum(b - a for a, b in patches),
+            "self_check": {
+                "max_rel_dev": float(check.max()),
+                "argmax_freq": float(freq[int(check.argmax())]),
+            },
+        }
+
+    def _set_patches(self, patches: list[tuple[int, int]], xp: Any) -> None:
+        """Index arrays for convolving band bins ``start .. stop`` of each patch."""
+        half, n_bins = self._half, self._band.stop - self._band.start
+        # Input of a patch: its bins plus ``half`` either side on the guard grid.
+        guard = np.concatenate(
+            [np.arange(a, b + 2 * half) for a, b in patches] or [np.arange(0)]
+        )
+        self._in_rows = xp.asarray(self._fold[guard])
+        self._in_mirrored = xp.asarray(self._mirrored[guard])[:, None, None]
+        rotate = np.kron(U_AET, U_AET)  # vec(U C Uᵀ) = rotate · vec(C)
+        self._to_aet = xp.asarray(rotate[_UPPER].T)
+        self._from_upper = xp.asarray(rotate[_UPPER])
+        self._from_lower = xp.asarray(rotate[_LOWER])
+
+        # Per patch: its rows of the gathered input, the transform length and
+        # the kernel spectrum. ``pieces`` is the output in band order, slices
+        # of the convolved (True) or the scaled (False) covariance.
+        self._patches, self._pieces = [], []
+        n_in = n_out = done = 0
+        for a, b in patches:
+            length = b - a + 2 * half
+            n_fft = next_fast_len(2 * length, real=True)  # zero-padded: no wrap
+            lags = np.minimum(np.arange(n_fft), n_fft - np.arange(n_fft))
+            kernel_fft = np.fft.fft(self._kernel[lags]).real[:, None]
+            self._patches.append((n_in, n_in + length, n_fft, xp.asarray(kernel_fft)))
+            if a > done:
+                self._pieces.append((False, done, a))
+            self._pieces.append((True, n_out, n_out + b - a))
+            n_in, n_out, done = n_in + length, n_out + b - a, b
+        if done < n_bins:
+            self._pieces.append((False, done, n_bins))
+
+    def _evaluate(self, C: Any, xp: Any) -> Any:
+        """Windowed covariance on the band from the inner covariance ``C``."""
+        scaled = self._scale * C[self._band]
+        if not self._patches:
+            return scaled
+        C_in = C[self._in_rows]
+        C_in = xp.where(self._in_mirrored, xp.conj(C_in), C_in)
+        # The six unique entries in AET, convolved patch by patch, back to XYZ.
+        cols = xp.reshape(C_in, (-1, 9)) @ self._to_aet
+        conv = xp.concatenate(
+            [
+                xp.fft.ifft(
+                    xp.fft.fft(cols[lo:hi], n_fft, axis=0) * kernel_fft, axis=0
+                )[self._half : hi - lo - self._half]
+                for lo, hi, n_fft, kernel_fft in self._patches
+            ]
+        )
+        conv = conv @ self._from_upper + xp.conj(conv[:, 3:]) @ self._from_lower
+        conv = xp.reshape(conv, (-1, 3, 3))
+        conv = 0.5 * (conv + xp.conj(xp.swapaxes(conv, -1, -2)))  # exactly Hermitian
+        return xp.concatenate(
+            [(conv if convolved else scaled)[a:b] for convolved, a, b in self._pieces]
+        )
+
+    def __call__(self, freq_array: Any, params: Any) -> Any:
+        """Taper-convolved covariance ``(Nf, 3, 3)``; ``freq_array`` is ignored."""
+        return self._evaluate(self.inner(None, params), self._xp)
+
+    def describe(self) -> str:
+        """One-line summary for the log."""
+        i = self.info
+        return (
+            f"Windowed covariance ({i['method']}): Σk={i['kernel_sum']:.5f}, guard "
+            f"half-width {i['half_width']} bins; exact convolution on "
+            f"{len(i['patches'])} patches ({i['patch_bins']} of "
+            f"{i['i_hi'] - i['i_lo'] + 1} bins), max relative deviation at the seed "
+            f"{i['self_check']['max_rel_dev']:.2e} "
+            f"(at {i['self_check']['argmax_freq']:.3g} Hz)"
+        )

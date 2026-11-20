@@ -39,12 +39,8 @@ class JobSpec:
         config_abspath = Path(config_path).expanduser().resolve()
         config_dir = config_abspath.parent
 
-        output_dir_cfg = Path(str(config["general"]["output_directory"])).expanduser()
-        output_dir = (
-            output_dir_cfg
-            if output_dir_cfg.is_absolute()
-            else (config_dir / output_dir_cfg).resolve()
-        )
+        # already absolute: load_config resolves it against the config file
+        output_dir = Path(str(config["general"]["output_directory"]))
 
         scheduler_cfg = config.get("condor", config.get("slurm", {}))
         env_path_cfg = str(scheduler_cfg.get("environment_path", "")).strip()

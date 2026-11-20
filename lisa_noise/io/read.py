@@ -9,8 +9,7 @@ from typing import Any
 import h5py
 import numpy as np
 
-from lisa_noise.modelled.response import read_processing_kwargs
-from lisa_noise.types import PipelineResult, SegmentData
+from lisa_noise.types import SCHEMA_VERSION, PipelineResult, SegmentData
 
 
 def load_segment(
@@ -73,33 +72,64 @@ def load_segment(
 
 
 def read_window_kwargs(data_file: str) -> dict[str, Any] | None:
-    """Return the taper record MojitoProcessor stored in a processed HDF5 file.
+    """The taper MojitoProcessor applied, e.g. ``{"window": "tukey", "alpha": 0.025}``.
 
-    ``MojitoProcessor.io.write.write`` saves the ``window_kwargs`` used when
-    the segments were tapered as attributes of ``/pipeline_params/window``
-    (e.g. ``window="tukey"``, ``alpha=0.025``), but ``load_processed`` does
-    not return them. They are needed to rebuild the taper for the windowed
-    covariance.
+    ``None`` when the file records no window (``/pipeline_params/window``).
+    """
+    with h5py.File(data_file, "r") as f:
+        if "pipeline_params/window" not in f:
+            return None
+        return _read_mapping(f["pipeline_params/window"]) or None
+
+
+def read_processing_kwargs(data_file: str) -> dict[str, Any] | None:
+    """The filter and decimation MojitoProcessor applied, with its defaults.
+
+    ``None`` when the file has no ``/pipeline_params`` group. MojitoProcessor
+    does not record the original sampling rate; it is taken from the spacing
+    of the light travel times, which are stored at the Level-1 rate.
 
     Returns
     -------
-    dict or None
-        ``{"window": str, "alpha": float, ...}`` with plain Python values, or
-        ``None`` if the file has no window record (no taper information).
+    dict
+        ``fs_in``, ``fs_out``, ``filter`` (``highpass_cutoff``,
+        ``lowpass_cutoff``, ``order``), ``downsample`` (``target_fs``,
+        ``kaiser_window``; ``None`` at the native rate) and ``zero_phase``.
     """
+    from MojitoProcessor.process.sigprocess import KAISER_BETA_DEFAULT
+
     with h5py.File(data_file, "r") as f:
-        if "pipeline_params" not in f or "window" not in f["pipeline_params"]:
+        if "pipeline_params" not in f:
             return None
-        attrs = dict(f["pipeline_params"]["window"].attrs)
-    if not attrs:
-        return None
-    out: dict[str, Any] = {}
-    for key, value in attrs.items():
-        value = _decode(value)
-        if isinstance(value, np.generic):
-            value = value.item()
-        out[str(key)] = value
-    return out
+        filt = _read_mapping(f["pipeline_params/filter"])
+        down = _read_mapping(f["pipeline_params/downsample"])
+        name = next(iter(f["processed"]))
+        fs_out = float(f["processed"][name].attrs["fs"])
+        fs_in = fs_out
+        if f"raw/{name}/ltts/times" in f:
+            t = f[f"raw/{name}/ltts/times"][:2]
+            fs_in = 1.0 / float(t[1] - t[0])
+        elif down.get("target_fs") is not None:
+            raise ValueError(
+                f"{data_file}: decimated data, but the original sampling rate "
+                "cannot be inferred (no raw light travel times in the file)."
+            )
+
+    downsample = None
+    if fs_in > fs_out * (1 + 1e-9):
+        beta = down.get("kaiser_window", KAISER_BETA_DEFAULT)
+        downsample = {"target_fs": fs_out, "kaiser_window": float(beta)}
+    return {
+        "fs_in": fs_in,
+        "fs_out": fs_out,
+        "filter": {
+            "highpass_cutoff": filt.get("highpass_cutoff", 5e-6),
+            "lowpass_cutoff": filt.get("lowpass_cutoff"),
+            "order": int(filt.get("order", 2)),
+        },
+        "downsample": downsample,
+        "zero_phase": True,
+    }
 
 
 def count_segments(data_file: str) -> int:
@@ -144,6 +174,18 @@ def _read_mapping(group: h5py.Group) -> dict:
         else:
             out[key] = _decode(item[()])
     return out
+
+
+def _schema_version(f: h5py.File) -> str:
+    """The layout version of a result file; an error unless it is the current one."""
+    version = _decode(f.attrs.get("schema_version", "missing"))
+    if version != SCHEMA_VERSION:
+        raise ValueError(
+            f"{f.filename}: result file layout version {version!r}, but this "
+            f"version of lisa_noise reads {SCHEMA_VERSION!r}. Rerun the fit to "
+            "write a current file."
+        )
+    return version
 
 
 def _read_result_group(grp: h5py.Group, schema_version: str) -> PipelineResult:
@@ -194,7 +236,7 @@ def read_inference_result(path: str) -> PipelineResult:
     Inverse of :func:`lisa_noise.io.write.write_inference_result`.
     """
     with h5py.File(path, "r") as f:
-        return _read_result_group(f, _decode(f.attrs["schema_version"]))
+        return _read_result_group(f, _schema_version(f))
 
 
 def _select_segment(f: "h5py.File", time: float) -> str:
@@ -241,13 +283,13 @@ def get_XYZ_cov(path: str, frequency: np.ndarray, time: float) -> np.ndarray:
     """
     frequency = np.asarray(frequency)
     with h5py.File(path, "r") as f:
-        schema_version = _decode(f.attrs["schema_version"])
+        schema_version = _schema_version(f)
         result = _read_result_group(f[_select_segment(f, time)], schema_version)
 
     if result.model_name == "modelled":
-        from lisa_noise.modelled.compute_covariance import covariance_from_result
+        from lisa_noise.modelled.from_result import mle_params, model_from_result
 
-        return covariance_from_result(result, frequency)
+        return model_from_result(result, frequency)(frequency, mle_params(result))
     if result.model_name == "unmodelled":
         raise NotImplementedError(
             "Covariance reconstruction for unmodelled noise not yet implemented."
@@ -274,7 +316,7 @@ def get_XYZ_data_cov(
     segment's own DFT grid, which is returned with it. With ``data_file`` and
     ``segment`` it is the covariance of that segment of *another* processed
     file, rebuilt from its own light travel times, conditioning record and
-    window (:func:`lisa_noise.modelled.compute_covariance.conditioned_covariance_for_segment`),
+    window (:func:`lisa_noise.modelled.from_result.data_model_from_result`),
     which is how an analysis that conditions its own data obtains the
     covariance of what it analyses. In both cases the signal templates of the
     analysis must be passed through the same conditioning.
@@ -300,33 +342,30 @@ def get_XYZ_data_cov(
         ``C_data`` at those frequencies, in the convention of ``get_XYZ_cov``.
     """
     with h5py.File(path, "r") as f:
-        schema_version = _decode(f.attrs["schema_version"])
+        schema_version = _schema_version(f)
         result = _read_result_group(f[_select_segment(f, time)], schema_version)
 
     if result.model_name != "modelled":
         raise NotImplementedError(
             f"No data-model reconstructor for model {result.model_name!r}."
         )
+    from lisa_noise.modelled.from_result import data_model_from_result, mle_params
+
     if data_file is not None:
         if segment is None:
             raise ValueError("`segment` is required with `data_file`.")
-        from lisa_noise.modelled.compute_covariance import (
-            conditioned_covariance_for_segment,
-        )
-
         seg = load_segment(str(data_file), int(segment), tuple(result.science_band))
-        return seg.freq, conditioned_covariance_for_segment(result, seg)
-    win = (result.extras or {}).get("window") or {}
-    if not win.get("enabled"):
+        model = data_model_from_result(result, segment=seg)
+        return seg.freq, np.asarray(model(seg.freq, mle_params(result)))
+    settings = (result.extras or {}).get("data_model") or {}
+    if not settings.get("taper"):
         raise ValueError(
             "This result was not fit with the windowed covariance; the data model "
             "is not defined. Use get_XYZ_cov for the instrument covariance."
         )
-    n_samples, delta_t = int(win["n_samples"]), float(win["delta_t"])
+    n_samples, delta_t = int(settings["n_samples"]), float(settings["delta_t"])
     freq = np.fft.rfftfreq(n_samples, delta_t)
     f_min, f_max = result.science_band
     freq = freq[(freq >= f_min) & (freq <= f_max)]
-
-    from lisa_noise.modelled.compute_covariance import covariance_from_result
-
-    return freq, covariance_from_result(result, freq, windowed=True)
+    model = data_model_from_result(result, freq)
+    return freq, np.asarray(model(freq, mle_params(result)))

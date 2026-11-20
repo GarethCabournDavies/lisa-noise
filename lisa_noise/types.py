@@ -52,7 +52,7 @@ class SegmentData:
         ``None`` when the data file carries no window record.
     processing_kwargs
         Filter and decimation settings recorded by the processing step, as
-        returned by :func:`lisa_noise.modelled.response.read_processing_kwargs`
+        returned by :func:`lisa_noise.io.read.read_processing_kwargs`
         (``fs_in``, ``fs_out``, ``filter``, ``downsample``), or ``None``.
     """
 
@@ -68,6 +68,14 @@ class SegmentData:
     processing_kwargs: dict[str, Any] | None = None
 
 
+# Layout of the result file. Raise it whenever a file written by the previous
+# code can no longer be read; the reader refuses any other version.
+#   1: initial layout
+#   2: data-model settings under extras/data_model; knots stored as the nested
+#      Knots dictionary, with the instrument settings
+SCHEMA_VERSION = "2"
+
+
 @dataclass
 class PipelineResult:
     """Unified pipeline output written to disk for every mode.
@@ -79,7 +87,7 @@ class PipelineResult:
     Parameters
     ----------
     schema_version
-        Version string for the HDF5 file layout, incremented on breaking changes.
+        Layout version of the result file, see ``SCHEMA_VERSION``.
     model_name
         Pipeline mode used, e.g. ``"modelled"``.
     segment_idx

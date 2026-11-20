@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import jax.numpy as jnp
 
+from lisa_noise.modelled.knots import Knots, SplineKnots
 from lisa_noise.modelled.prior import build_bounds
 from lisa_noise.inference.mle import (
     MLEResult,
@@ -17,19 +18,21 @@ from lisa_noise.inference.mle import (
 
 @pytest.fixture
 def knots():
-    """Minimal knots dict: 2 free TMA knots, 2 free OMS knots, ghost knots at edges."""
-    return {
-        "tma": {
-            "freq": np.array([5e-5, 1e-3, 1e-2, 2e-1]),
-            "log10_value": np.array([-28.0, -27.0, -27.0, -27.0]),
-            "ghost_mask": np.array([True, False, False, True]),
-        },
-        "oms": {
-            "freq": np.array([5e-5, 1e-3, 5e-2, 2e-1]),
-            "log10_value": np.array([-21.0, -21.0, -21.0, -21.0]),
-            "ghost_mask": np.array([True, False, False, True]),
-        },
-    }
+    """Minimal knots: 2 free TMA knots, 2 free OMS knots, ghost knots at edges."""
+    ghost = np.array([True, False, False, True])
+    return Knots(
+        tma=SplineKnots(
+            np.array([5e-5, 1e-3, 1e-2, 2e-1]),
+            np.array([-28.0, -27.0, -27.0, -27.0]),
+            ghost,
+        ),
+        oms=SplineKnots(
+            np.array([5e-5, 1e-3, 5e-2, 2e-1]),
+            np.array([-21.0, -21.0, -21.0, -21.0]),
+            ghost,
+        ),
+        instrument={},
+    )
 
 
 def _simple_bounds(ndim: int, half_width: float = 10.0):
@@ -60,66 +63,26 @@ class TestBuildBounds:
 
     def test_x0_length_equals_n_free_knots(self, knots):
         _, x0 = build_bounds(knots)
-        n_free = sum((~knots[k]["ghost_mask"]).sum() for k in ("tma", "oms"))
+        n_free = sum((~k.ghost_mask).sum() for k in (knots.tma, knots.oms))
         assert len(x0) == n_free
 
     def test_x0_matches_free_knot_log10_values(self, knots):
         _, x0 = build_bounds(knots)
-        tma_vals = knots["tma"]["log10_value"][~knots["tma"]["ghost_mask"]]
-        oms_vals = knots["oms"]["log10_value"][~knots["oms"]["ghost_mask"]]
+        tma_vals = knots.tma.log10_value[~knots.tma.ghost_mask]
+        oms_vals = knots.oms.log10_value[~knots.oms.ghost_mask]
         np.testing.assert_array_equal(x0, np.concatenate([tma_vals, oms_vals]))
 
-    def test_bounds_centred_on_x0_when_widths_equal(self, knots):
-        (lb, ub), x0 = build_bounds(
-            knots, prior_width_dominant=4.0, prior_width_subdominant=4.0
-        )
-        midpoints = (lb + ub) / 2
-        np.testing.assert_allclose(midpoints, x0)
-
-    def test_uniform_width_when_dominant_equals_subdominant(self, knots):
-        W = 6.0
-        (lb, ub), _ = build_bounds(
-            knots, prior_width_dominant=W, prior_width_subdominant=W
-        )
-        np.testing.assert_allclose(ub - lb, W)
-
-    def test_tma_below_crossover_gets_dominant_width(self, knots):
-        W_dom, W_sub = 8.0, 2.0
-        (lb, ub), _ = build_bounds(
-            knots, prior_width_dominant=W_dom, prior_width_subdominant=W_sub
-        )
-        tma_widths = ub[:2] - lb[:2]
-        assert tma_widths[0] == pytest.approx(W_dom)
-        assert tma_widths[1] == pytest.approx(W_sub)
-
-    def test_oms_below_crossover_gets_subdominant_width(self, knots):
-        W_dom, W_sub = 8.0, 2.0
-        (lb, ub), _ = build_bounds(
-            knots, prior_width_dominant=W_dom, prior_width_subdominant=W_sub
-        )
-        oms_widths = ub[2:] - lb[2:]
-        assert oms_widths[0] == pytest.approx(W_sub)
-        assert oms_widths[1] == pytest.approx(W_dom)
+    def test_bounds_are_x0_plus_minus_half_the_width(self, knots):
+        (lb, ub), x0 = build_bounds(knots, width=6.0)
+        np.testing.assert_allclose(lb, x0 - 3.0)
+        np.testing.assert_allclose(ub, x0 + 3.0)
 
     def test_ghost_knots_excluded(self, knots):
         (lb, ub), x0 = build_bounds(knots)
-        n_ghost = sum(knots[k]["ghost_mask"].sum() for k in ("tma", "oms"))
-        n_total = sum(len(knots[k]["freq"]) for k in ("tma", "oms"))
+        n_ghost = sum(k.ghost_mask.sum() for k in (knots.tma, knots.oms))
+        n_total = sum(len(k.freq) for k in (knots.tma, knots.oms))
         assert len(x0) == n_total - n_ghost
         assert len(lb) == len(x0)
-
-    def test_custom_crossover_freq(self, knots):
-        W_dom, W_sub = 8.0, 2.0
-        (lb, ub), _ = build_bounds(
-            knots,
-            crossover_freq=1.0,
-            prior_width_dominant=W_dom,
-            prior_width_subdominant=W_sub,
-        )
-        tma_widths = ub[:2] - lb[:2]
-        oms_widths = ub[2:] - lb[2:]
-        np.testing.assert_allclose(tma_widths, W_dom)
-        np.testing.assert_allclose(oms_widths, W_sub)
 
 
 # ── find_mle ─────────────────────────────────────────────────────────────────
