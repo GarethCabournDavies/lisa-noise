@@ -4,13 +4,7 @@
 into chunks and, assuming local stationarity, `lisa-noise` uses a frequency domain approach to fit the noise process of each individual segment. The output file is written as a HDF5
 file as dictionary of segments results, for which the XYZ noise covariance can be rebuilt on any frequency grid. The output file can be read into another analysis, or used to fit the noise together with other parameters in a likelihood.
 
-```
-processed file ─┐
-                ├─► lisa-noise-pipe run ─► segment_N.h5 ─► collect ─► combined_results.h5
-config.yaml ────┘      (one job per segment)                              │
-                                                                          ▼
-                                                            get_XYZ_inst_cov(path, frequency, time)
-```
+![Data flow of the modelled lisa-noise pipeline](pipeline.svg)
 
 There are three ways to use it:
 
