@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="1180" height="1050" viewBox="0 0 1180 1050" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
-  <title>lisa-noise: inputs, stages and outputs</title>
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="760" height="650" viewBox="0 0 760 650" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <title>lisa-noise: data flow of the modelled pipeline</title>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#7a8290"/>
@@ -9,149 +9,85 @@
       .bandlabel { fill: #7a8290; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; }
       .box { stroke-width: 1.2; rx: 8; ry: 8; }
       .in   { fill: #fff4d6; stroke: #d9a521; }
-      .cfg  { fill: #fff4d6; stroke: #d9a521; }
       .stage{ fill: #e4edfb; stroke: #4a7fd1; }
       .out  { fill: #e3f4e6; stroke: #3f9a5a; }
       .use  { fill: #efe6f7; stroke: #8b5fc0; }
-      .cmd  { fill: #2f3640; stroke: #2f3640; }
-      .cmdtext { fill: #ffffff; font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 12.5px; }
       .title { font-weight: 700; font-size: 14px; fill: #1f2630; }
       .t { fill: #1f2630; }
-      .mono { font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 12px; fill: #1f2630; }
-      .dim { fill: #4b5563; }
+      .mono { font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 12px; fill: #4b5563; }
       .edge { fill: none; stroke: #7a8290; stroke-width: 1.6; marker-end: url(#arrow); }
       .edgelabel { fill: #7a8290; font-size: 11.5px; font-style: italic; }
     </style>
   </defs>
 
-  <!-- ───────────────────────── INPUTS ───────────────────────── -->
-  <rect class="band" x="20" y="22" width="1140" height="190"/>
-  <text class="bandlabel" x="34" y="40">INPUTS</text>
+  <!-- inputs -->
+  <rect class="box in" x="40" y="20" width="320" height="62"/>
+  <text class="title" x="56" y="45">Processed data</text>
+  <text class="mono" x="344" y="45" text-anchor="end">processed.h5</text>
+  <text class="t" x="56" y="66">X, Y, Z segments from MojitoProcessor</text>
 
-  <!-- processed data file -->
-  <rect class="box in" x="40" y="54" width="560" height="140"/>
-  <text class="title" x="56" y="78">Conditioned L1 data</text>
-  <text class="mono" x="300" y="78">processed.h5   (written by MojitoProcessor)</text>
-  <text class="t" x="56" y="102">For every 7-day segment <tspan class="mono">segment_k</tspan>:</text>
-  <text class="t" x="72" y="122">• tapered time series of the TDI channels X, Y, Z</text>
-  <text class="t" x="72" y="141">• light travel times d<tspan font-size="9" dy="3">ij</tspan><tspan dy="-3">(t)</tspan> and spacecraft orbits</text>
-  <text class="t" x="72" y="160">• <tspan class="mono">/pipeline_params</tspan>: band-pass corners, decimation rate and anti-alias FIR,</text>
-  <text class="t" x="86" y="179">trim, segment length, taper (window, alpha)</text>
+  <rect class="box in" x="400" y="20" width="320" height="62"/>
+  <text class="title" x="416" y="45">Run configuration</text>
+  <text class="mono" x="704" y="45" text-anchor="end">run.yaml</text>
+  <text class="t" x="416" y="66">Science band, knots, prior, inference method</text>
 
-  <!-- config -->
-  <rect class="box cfg" x="620" y="54" width="520" height="140"/>
-  <text class="title" x="636" y="78">Run configuration</text>
-  <text class="mono" x="800" y="78">run.yaml   (unknown keys are rejected)</text>
-  <text class="mono" x="636" y="102">general:    input_file, output_directory, n_segments, use_jax</text>
-  <text class="mono" x="636" y="121">prior:      width_dex</text>
-  <text class="mono" x="636" y="140">inference:  method: mle | mcmc, and their settings</text>
-  <text class="mono" x="636" y="159">modelled:   science_band, instrument (seed spectra), knots, geometry,</text>
-  <text class="mono" x="636" y="178">            conditioning_response, windowed_covariance, mask</text>
+  <path class="edge" d="M 200 82 L 200 132"/>
+  <path class="edge" d="M 560 82 L 560 132"/>
 
-  <!-- edges inputs -> command -->
-  <path class="edge" d="M 320 194 L 320 238"/>
-  <path class="edge" d="M 880 194 L 880 238"/>
+  <!-- pipeline -->
+  <rect class="band" x="20" y="104" width="720" height="408"/>
+  <text class="bandlabel" x="34" y="122">ONE JOB PER SEGMENT</text>
 
-  <!-- ───────────────────────── PIPELINE ───────────────────────── -->
-  <rect class="band" x="20" y="226" width="1140" height="530"/>
-  <text class="bandlabel" x="34" y="244">LISA-NOISE, ONE JOB PER SEGMENT</text>
+  <rect class="box stage" x="40" y="134" width="680" height="58"/>
+  <text class="title" x="56" y="158">1  Load segment</text>
+  <text class="mono" x="704" y="158" text-anchor="end">load_segment</text>
+  <text class="t" x="56" y="178">FFT of the tapered X, Y, Z channels, cropped to the science band</text>
 
-  <!-- command bar -->
-  <rect class="box cmd" x="40" y="254" width="1100" height="44"/>
-  <text class="cmdtext" x="56" y="272">lisa-noise-pipe run --config run.yaml [--segment k]          # locally, segments in turn or one at a time</text>
-  <text class="cmdtext" x="56" y="290">lisa-noise-pipe submit --config run.yaml --scheduler condor --submit   # one HTCondor job per segment + collect node</text>
+  <path class="edge" d="M 380 192 L 380 214"/>
 
-  <path class="edge" d="M 590 298 L 590 318"/>
+  <rect class="box stage" x="40" y="216" width="680" height="58"/>
+  <text class="title" x="56" y="240">2  Set up the noise model</text>
+  <text class="mono" x="704" y="240" text-anchor="end">setup_model</text>
+  <text class="t" x="56" y="260">Spline PSDs for the TMA and OMS noise, propagated through TDI-2 to the XYZ covariance</text>
 
-  <!-- stage 1: load -->
-  <rect class="box stage" x="40" y="320" width="340" height="112"/>
-  <text class="title" x="56" y="343">1  Load segment</text>
-  <text class="mono" x="230" y="343">io.read.load_segment</text>
-  <text class="t" x="56" y="366">FFT of the tapered X, Y, Z; keep the bins in the</text>
-  <text class="t" x="56" y="384">science band [1e-4, 1e-1] Hz</text>
-  <text class="t" x="56" y="407">→ data <tspan class="mono">d̃(f)</tspan> (N<tspan font-size="9" dy="3">f</tspan><tspan dy="-3"> × 3), light travel times, Δt, N,</tspan></text>
-  <text class="t" x="70" y="425">taper and conditioning records</text>
+  <path class="edge" d="M 380 274 L 380 296"/>
 
-  <!-- stage 2: model set-up -->
-  <rect class="box stage" x="420" y="320" width="340" height="112"/>
-  <text class="title" x="436" y="343">2  Set up the noise model</text>
-  <text class="mono" x="640" y="343">TDI2NoiseModel</text>
-  <text class="t" x="436" y="366">once per segment, parameter independent:</text>
-  <text class="t" x="436" y="384">• knots from the seed spectra (9 TM + 8 OMS), prior box</text>
-  <text class="t" x="436" y="402">• kernels K<tspan font-size="9" dy="3">tm</tspan><tspan dy="-3">, K</tspan><tspan font-size="9" dy="3">oms</tspan><tspan dy="-3"> (segwo), averaged over n</tspan><tspan font-size="9" dy="3">e</tspan><tspan dy="-3"> epochs</tspan></text>
-  <text class="t" x="436" y="420">• response R(f), aliased power A, taper patches</text>
+  <rect class="box stage" x="40" y="298" width="680" height="116"/>
+  <text class="title" x="56" y="322">3  Inference</text>
+  <text class="mono" x="704" y="322" text-anchor="end">log_likelihood · Inference.run</text>
+  <text class="t" x="56" y="342">Whittle likelihood over the spline knots, maximised or sampled</text>
 
-  <!-- stage 3: likelihood -->
-  <rect class="box stage" x="800" y="320" width="340" height="112"/>
-  <text class="title" x="816" y="343">3  Whittle likelihood</text>
-  <text class="mono" x="1040" y="343">likelihood.py</text>
-  <text class="t" x="816" y="366">per bin, 3×3 blocks, closed-form inverse:</text>
-  <text class="mono" x="816" y="386">Σ_data(f) = k ⊛ [ R(f) Σ_inst(f;λ) + A(f;λ) ]</text>
-  <text class="t" x="816" y="407">17 knot values λ; JAX jit + grad, ~3 ms per call</text>
-  <text class="t" x="816" y="425">(numpy backend available)</text>
+  <rect class="box stage" x="56" y="352" width="316" height="50" stroke-dasharray="3 3"/>
+  <text class="title" x="70" y="373">mle</text>
+  <text class="mono" x="358" y="373" text-anchor="end">find_mle_zoom</text>
+  <text class="t" x="70" y="391">Multi-start L-BFGS-B optimisation</text>
 
-  <path class="edge" d="M 380 376 L 418 376"/>
-  <path class="edge" d="M 760 376 L 798 376"/>
-  <path class="edge" d="M 970 432 L 970 470"/>
+  <rect class="box stage" x="388" y="352" width="316" height="50" stroke-dasharray="3 3"/>
+  <text class="title" x="402" y="373">mcmc</text>
+  <text class="mono" x="690" y="373" text-anchor="end">run_sampler</text>
+  <text class="t" x="402" y="391">eryn parallel-tempered ensemble sampler</text>
 
-  <!-- stage 4: inference -->
-  <rect class="box stage" x="40" y="472" width="1100" height="118"/>
-  <text class="title" x="56" y="495">4  Inference</text>
-  <text class="mono" x="170" y="495">inference.Inference   (chosen by inference.method)</text>
-  <rect class="box stage" x="56" y="508" width="520" height="68" stroke-dasharray="3 3"/>
-  <text class="title" x="70" y="530">mle</text>
-  <text class="mono" x="110" y="530">inference.mle.find_mle_zoom</text>
-  <text class="t" x="70" y="550">multi-start L-BFGS-B with analytic gradients: n_starts over the</text>
-  <text class="t" x="70" y="568">prior box, n_rounds of halving, polish → knot values at the maximum</text>
-  <rect class="box stage" x="604" y="508" width="520" height="68" stroke-dasharray="3 3"/>
-  <text class="title" x="618" y="530">mcmc</text>
-  <text class="mono" x="672" y="530">inference.sampler.run_sampler</text>
-  <text class="t" x="618" y="550">eryn parallel-tempered ensemble sampler: nwalkers × ntemps,</text>
-  <text class="t" x="618" y="568">nsteps; uniform prior on the box → posterior samples</text>
+  <path class="edge" d="M 380 414 L 380 436"/>
 
-  <path class="edge" d="M 590 590 L 590 626"/>
+  <rect class="box stage" x="40" y="438" width="680" height="58"/>
+  <text class="title" x="56" y="462">4  Write the segment result</text>
+  <text class="mono" x="704" y="462" text-anchor="end">write_inference_result → segment_k.h5</text>
+  <text class="t" x="56" y="482">Best-fit knots, any samples, and what is needed to rebuild the covariance</text>
 
-  <!-- stage 5: write -->
-  <rect class="box stage" x="40" y="628" width="1100" height="118"/>
-  <text class="title" x="56" y="651">5  Write the segment result</text>
-  <text class="mono" x="290" y="651">io.write.write_inference_result  →  output_directory/segment_k.h5</text>
-  <text class="mono" x="56" y="676">metadata/   model, method, science_band, param_names</text>
-  <text class="mono" x="56" y="695">geometry/   t0, duration, n_ltt_epochs, ltts[n_e, 6]</text>
-  <text class="mono" x="56" y="714">inference/  mle (knot values), diagnostics (logL, iterations, runtime)</text>
-  <text class="mono" x="56" y="733">            samples (mcmc only)</text>
-  <text class="mono" x="640" y="676">extras/     knot frequencies and seed values,</text>
-  <text class="mono" x="640" y="695">            taper record, conditioning record</text>
-  <text class="dim" x="640" y="733">Enough to rebuild the covariance without the data.</text>
+  <path class="edge" d="M 200 496 L 200 548"/>
+  <text class="mono" x="212" y="534">collect_segments</text>
 
-  <path class="edge" d="M 590 746 L 590 814"/>
-  <text class="edgelabel" x="604" y="778">lisa-noise-pipe collect --config run.yaml</text>
+  <!-- outputs -->
+  <rect class="box out" x="40" y="550" width="320" height="80"/>
+  <text class="title" x="56" y="575">Combined results</text>
+  <text class="mono" x="344" y="575" text-anchor="end">combined_results.h5</text>
+  <text class="t" x="56" y="596">Fitted noise model for every segment</text>
+  <text class="mono" x="56" y="616">read_inference_result</text>
 
-  <!-- ───────────────────────── OUTPUTS ───────────────────────── -->
-  <rect class="band" x="20" y="790" width="1140" height="240"/>
-  <text class="bandlabel" x="34" y="808">OUTPUTS</text>
+  <path class="edge" d="M 360 590 L 398 590"/>
 
-  <!-- combined file -->
-  <rect class="box out" x="40" y="816" width="360" height="200"/>
-  <text class="title" x="56" y="839">Combined results</text>
-  <text class="mono" x="56" y="862">combined_results.h5</text>
-  <text class="t" x="56" y="885">one group per segment, with the layout of</text>
-  <text class="t" x="56" y="903"><tspan class="mono">segment_k.h5</tspan>; about 20 kB per segment</text>
-  <text class="t" x="56" y="921">without samples. Carries no data, only what</text>
-  <text class="t" x="56" y="939">is needed to rebuild the covariance: knot</text>
-  <text class="t" x="56" y="957">values, light travel times, conditioning.</text>
-  <text class="dim" x="56" y="983">This is the product handed downstream.</text>
-
-  <path class="edge" d="M 400 916 L 438 916"/>
-
-  <!-- consumers -->
-  <rect class="box use" x="440" y="816" width="700" height="200"/>
-  <text class="title" x="456" y="839">What a downstream analysis calls</text>
-  <text class="mono" x="456" y="864">C = get_XYZ_cov(path, f, t)</text>
-  <text class="t" x="472" y="882">instrument covariance Σ_inst(f): a 3×3 Hermitian matrix at every f of any grid, from the segment nearest to epoch t</text>
-  <text class="mono" x="456" y="905">f_seg, C_data = get_XYZ_data_cov(path, t)</text>
-  <text class="t" x="472" y="923">covariance of the conditioned, tapered segment on its own DFT grid: what whitens the MojitoProcessor data</text>
-  <text class="mono" x="456" y="946">lisa-noise-verify --config run.yaml --segment k [--output fig.png]</text>
-  <text class="t" x="472" y="964">whitened residual q against Gamma(3,1): band means, KS test; figure of the periodogram against the fitted covariance</text>
-  <text class="mono" x="456" y="987">likelihood.bilby.Likelihood / likelihood.pycbc.Likelihood</text>
-  <text class="t" x="472" y="1005">the same likelihood wrapped for bilby and PyCBC</text>
+  <rect class="box use" x="400" y="550" width="320" height="80"/>
+  <text class="title" x="416" y="575">Downstream analysis</text>
+  <text class="t" x="416" y="596">XYZ noise covariance of the segment at time t</text>
+  <text class="mono" x="416" y="616">f, C = get_XYZ_cov(path, t)</text>
 </svg>
