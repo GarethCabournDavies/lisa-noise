@@ -68,6 +68,7 @@ def load_segment(
         ltts=ltts,
         window_kwargs=read_window_kwargs(data_file),
         processing_kwargs=read_processing_kwargs(data_file),
+        science_band=(f_min, f_max),
     )
 
 
@@ -258,7 +259,7 @@ def _select_segment(f: "h5py.File", time: float) -> str:
     return names[int(np.argmin(np.abs(mid - time)))]
 
 
-def get_XYZ_cov(path: str, frequency: np.ndarray, time: float) -> np.ndarray:
+def get_XYZ_inst_cov(path: str, frequency: np.ndarray, time: float) -> np.ndarray:
     """Reconstruct the XYZ noise covariance from a pipeline output file.
 
     Reads a combined (collected) output file, selects the segment that
@@ -299,7 +300,7 @@ def get_XYZ_cov(path: str, frequency: np.ndarray, time: float) -> np.ndarray:
     )
 
 
-def get_XYZ_data_cov(
+def get_XYZ_cov(
     path: str,
     time: float,
     data_file: str | None = None,
@@ -307,7 +308,7 @@ def get_XYZ_data_cov(
 ) -> tuple[np.ndarray, np.ndarray]:
     """The covariance of conditioned data, from the fit of the segment at ``time``.
 
-    Where :func:`get_XYZ_cov` returns the instrument covariance ``C(f)`` on any
+    Where :func:`get_XYZ_inst_cov` returns the instrument covariance ``C(f)`` on any
     frequency grid, this returns a data model, ``C_data = k * (R C + A)``: the
     filter response, the aliased power and the taper convolution of a
     conditioning, applied to the fitted spectra. Without ``data_file`` it is
@@ -339,7 +340,7 @@ def get_XYZ_data_cov(
     freq : (Nf,) ndarray
         The science-band slice of ``np.fft.rfftfreq(N, delta_t)`` of the segment.
     cov : (Nf, 3, 3) complex ndarray
-        ``C_data`` at those frequencies, in the convention of ``get_XYZ_cov``.
+        ``C_data`` at those frequencies, in the convention of ``get_XYZ_inst_cov``.
     """
     with h5py.File(path, "r") as f:
         schema_version = _schema_version(f)
@@ -361,7 +362,7 @@ def get_XYZ_data_cov(
     if not settings.get("taper"):
         raise ValueError(
             "This result was not fit with the windowed covariance; the data model "
-            "is not defined. Use get_XYZ_cov for the instrument covariance."
+            "is not defined. Use get_XYZ_inst_cov for the instrument covariance."
         )
     n_samples, delta_t = int(settings["n_samples"]), float(settings["delta_t"])
     freq = np.fft.rfftfreq(n_samples, delta_t)

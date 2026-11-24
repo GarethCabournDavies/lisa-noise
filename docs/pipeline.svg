@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="760" height="650" viewBox="0 0 760 650" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <title>lisa-noise: data flow of the modelled pipeline</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7a8290"/>
+    </marker>
+    <style>
+      .band { fill: none; stroke: #7a8290; stroke-width: 1; stroke-dasharray: 5 4; }
+      .bandlabel { fill: #7a8290; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; }
+      .box { stroke-width: 1.2; rx: 8; ry: 8; }
+      .in   { fill: #fff4d6; stroke: #d9a521; }
+      .stage{ fill: #e4edfb; stroke: #4a7fd1; }
+      .out  { fill: #e3f4e6; stroke: #3f9a5a; }
+      .use  { fill: #efe6f7; stroke: #8b5fc0; }
+      .title { font-weight: 700; font-size: 14px; fill: #1f2630; }
+      .t { fill: #1f2630; }
+      .mono { font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 12px; fill: #4b5563; }
+      .edge { fill: none; stroke: #7a8290; stroke-width: 1.6; marker-end: url(#arrow); }
+      .edgelabel { fill: #7a8290; font-size: 11.5px; font-style: italic; }
+    </style>
+  </defs>
+
+  <!-- inputs -->
+  <rect class="box in" x="40" y="20" width="320" height="62"/>
+  <text class="title" x="56" y="45">Processed data</text>
+  <text class="mono" x="344" y="45" text-anchor="end">processed.h5</text>
+  <text class="t" x="56" y="66">X, Y, Z segments from MojitoProcessor</text>
+
+  <rect class="box in" x="400" y="20" width="320" height="62"/>
+  <text class="title" x="416" y="45">Run configuration</text>
+  <text class="mono" x="704" y="45" text-anchor="end">run.yaml</text>
+  <text class="t" x="416" y="66">Science band, knots, prior, inference method</text>
+
+  <path class="edge" d="M 200 82 L 200 132"/>
+  <path class="edge" d="M 560 82 L 560 132"/>
+
+  <!-- pipeline -->
+  <rect class="band" x="20" y="104" width="720" height="408"/>
+  <text class="bandlabel" x="34" y="122">ONE JOB PER SEGMENT</text>
+
+  <rect class="box stage" x="40" y="134" width="680" height="58"/>
+  <text class="title" x="56" y="158">1  Load segment</text>
+  <text class="mono" x="704" y="158" text-anchor="end">load_segment</text>
+  <text class="t" x="56" y="178">FFT of the tapered X, Y, Z channels, cropped to the science band</text>
+
+  <path class="edge" d="M 380 192 L 380 214"/>
+
+  <rect class="box stage" x="40" y="216" width="680" height="58"/>
+  <text class="title" x="56" y="240">2  Set up the noise model</text>
+  <text class="mono" x="704" y="240" text-anchor="end">setup_model</text>
+  <text class="t" x="56" y="260">Spline PSDs for the TMA and OMS noise, propagated through TDI-2 to the XYZ covariance</text>
+
+  <path class="edge" d="M 380 274 L 380 296"/>
+
+  <rect class="box stage" x="40" y="298" width="680" height="116"/>
+  <text class="title" x="56" y="322">3  Inference</text>
+  <text class="mono" x="704" y="322" text-anchor="end">log_likelihood · Inference.run</text>
+  <text class="t" x="56" y="342">Whittle likelihood over the spline knots, maximised or sampled</text>
+
+  <rect class="box stage" x="56" y="352" width="316" height="50" stroke-dasharray="3 3"/>
+  <text class="title" x="70" y="373">mle</text>
+  <text class="mono" x="358" y="373" text-anchor="end">find_mle_zoom</text>
+  <text class="t" x="70" y="391">Multi-start L-BFGS-B optimisation</text>
+
+  <rect class="box stage" x="388" y="352" width="316" height="50" stroke-dasharray="3 3"/>
+  <text class="title" x="402" y="373">mcmc</text>
+  <text class="mono" x="690" y="373" text-anchor="end">run_sampler</text>
+  <text class="t" x="402" y="391">eryn parallel-tempered ensemble sampler</text>
+
+  <path class="edge" d="M 380 414 L 380 436"/>
+
+  <rect class="box stage" x="40" y="438" width="680" height="58"/>
+  <text class="title" x="56" y="462">4  Write the segment result</text>
+  <text class="mono" x="704" y="462" text-anchor="end">write_inference_result → segment_k.h5</text>
+  <text class="t" x="56" y="482">Best-fit knots, any samples, and what is needed to rebuild the covariance</text>
+
+  <path class="edge" d="M 200 496 L 200 548"/>
+  <text class="mono" x="212" y="534">collect_segments</text>
+
+  <!-- outputs -->
+  <rect class="box out" x="40" y="550" width="320" height="80"/>
+  <text class="title" x="56" y="575">Combined results</text>
+  <text class="mono" x="344" y="575" text-anchor="end">combined_results.h5</text>
+  <text class="t" x="56" y="596">Fitted noise model for every segment</text>
+  <text class="mono" x="56" y="616">read_inference_result</text>
+
+  <path class="edge" d="M 360 590 L 398 590"/>
+
+  <rect class="box use" x="400" y="550" width="320" height="80"/>
+  <text class="title" x="416" y="575">Downstream analysis</text>
+  <text class="t" x="416" y="596">XYZ noise covariance of the segment at time t</text>
+  <text class="mono" x="416" y="616">f, C = get_XYZ_cov(path, t)</text>
+</svg>
