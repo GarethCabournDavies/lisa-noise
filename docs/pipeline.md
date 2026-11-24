@@ -62,7 +62,7 @@ the covariance by `mean(w²)` elsewhere, where the two agree to better than
 exact convolution at the seed. This is for computational efficiency. If gaps are 
 placed in the data, and the gaps are frequent, we suggest setting `method: exact`. 
 
-The null mask is built from the untapered covariance in both modes. The
+The
 covariance returned by `get_XYZ_inst_cov` (the model from `model_from_result`)
 remains the untapered instrument covariance; `get_XYZ_cov` (the model
 from `data_model_from_result`) gives the conditioned, taper-convolved one a
