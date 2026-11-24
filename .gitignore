@@ -61,3 +61,8 @@ output/
 # Generated
 coverage.xml
 docs/_build/
+docs/autoapi/
+
+outputs/
+runs/
+tmp/

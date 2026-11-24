@@ -4,14 +4,14 @@
 MojitoProcessor filters the Level-1 streams (zero-phase Butterworth) and
 optionally decimates them (``scipy.signal.resample_poly``) before they are cut
 into segments. On a stationary process this multiplies the covariance by a
-real factor, the same for every channel,
+real factor, the same for every channel::
 
-    R(f) = |H_filter(f)|⁴ · |H_decimation(f)|²,
+    R(f) = |H_filter(f)|⁴ · |H_decimation(f)|²
 
 and the decimation to ``fs_out`` folds the power above ``fs_out / 2`` back
-into the band,
+into the band::
 
-    C_data(f) = Σ_k R(|f + k fs_out|) · C(|f + k fs_out|),
+    C_data(f) = Σ_k R(|f + k fs_out|) · C(|f + k fs_out|)
 
 with ``C(−f) = conj C(f)``. The filters are rebuilt with scipy from the
 settings recorded in the processed file

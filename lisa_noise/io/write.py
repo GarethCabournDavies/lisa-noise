@@ -13,22 +13,22 @@ from lisa_noise.types import PipelineResult
 def write_inference_result(filepath: str, result: PipelineResult) -> None:
     """Write a :class:`~lisa_noise.types.PipelineResult` to HDF5.
 
-    Layout
-    ------
-    /
-      attrs: schema_version
-      metadata/
-        attrs: model_name, segment_idx, method, science_band
-        param_names  (dataset, string array)
-      geometry/
-        attrs: t0, duration (optional), n_ltt_epochs (optional)
-        ltts         (dataset, (6,) light travel times at t0, or
-                      (n_ltt_epochs, 6) at the epochs averaged over)
-      inference/
-        mle/         (one attr per parameter name)
-        diagnostics/ (optional, one attr per key)
-        samples      (optional dataset)
-      extras/        (optional, mode-specific metadata)
+    Layout::
+
+        /
+          attrs: schema_version
+          metadata/
+            attrs: model_name, segment_idx, method, science_band
+            param_names  (dataset, string array)
+          geometry/
+            attrs: t0, duration (optional), n_ltt_epochs (optional)
+            ltts         (dataset, (6,) light travel times at t0, or
+                          (n_ltt_epochs, 6) at the epochs averaged over)
+          inference/
+            mle/         (one attr per parameter name)
+            diagnostics/ (optional, one attr per key)
+            samples      (optional dataset)
+          extras/        (optional, mode-specific metadata)
 
     Parameters
     ----------
@@ -76,7 +76,7 @@ def collect_segments(output_dir: str, out_path: str) -> None:
     Reads every ``segment_*.h5`` in ``output_dir`` and copies each into its own
     group of ``out_path`` (one group per segment, mirroring the per-segment
     layout). The combined file is the product consumed by
-    :func:`lisa_noise.io.read.get_XYZ_cov`.
+    :func:`lisa_noise.io.read.get_XYZ_inst_cov`.
 
     Parameters
     ----------

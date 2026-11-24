@@ -166,7 +166,8 @@ def find_mle_zoom(
 ) -> MLEResult:
     """Multi-round zooming MLE. Keeps top-K converged results per round as new centres,
     shrinks windows by zoom_factor, then fine tunes the global best at tight tolerance.
-    Args
+
+    Parameters
     ----------
     log_likelihood_fn: Callable
         A function that takes a parameter vector and returns the log-likelihood.
@@ -191,9 +192,11 @@ def find_mle_zoom(
     use_jax : bool
         If True, use JAX autodiff for exact gradients.
         If False (default), let scipy estimate gradients numerically.
+
     Returns
-    ----------
-    MLEResult"""
+    -------
+    MLEResult
+    """
     if rng is None:
         rng = np.random.default_rng()
     lb, ub = bounds
