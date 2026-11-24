@@ -11,3 +11,35 @@ Locate root directory and run the bash command
 ```bash
 uv pip install .
 ```
+
+## Documentation
+
+The documentation is published at <https://uk-lisa-gs.github.io/lisa-noise/>.
+
+To build it locally you need [uv](https://docs.astral.sh/uv/) and `make`. From
+the root directory run
+
+```bash
+make docs
+```
+
+This installs the `docs` extra (Sphinx, Furo, MyST and sphinx-autoapi) and
+writes the HTML pages to `docs/_build/html/`. Open the front page in a browser
+to read them:
+
+```bash
+open docs/_build/html/index.html    # macOS; use xdg-open on Linux
+```
+
+`make docs` syncs `.venv` to the `docs` extra alone, so it uninstalls everything
+else in there, including the `dev` extra and anything you added by hand such as
+a Jupyter kernel. `make dev` puts the `dev` extra back. To add the documentation
+tools to your existing environment and keep the rest, build with
+
+```bash
+uv run --extra docs make -C docs html
+```
+
+Warnings are treated as errors, so a broken link or cross-reference fails the
+build. The API reference is regenerated from the docstrings on every build. For
+a clean rebuild, delete the output first with `rm -rf docs/_build`.

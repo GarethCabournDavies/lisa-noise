@@ -6,10 +6,10 @@ and propagates them through the TDI-2 transfer functions to the XYZ
 covariance
 
 $$
-C(f) = S_\mathrm{tma}(f)\, K_\mathrm{tma}(f) + S_\mathrm{oms}(f)\, K_\mathrm{oms}(f) ,
+C(f) = S_\mathrm{tma}(f)\, \bar{K}_\mathrm{tma}(f) + S_\mathrm{oms}(f)\, \bar{K}_\mathrm{oms}(f) ,
 $$
 
-where the kernels $K$ are fixed by the light travel times of the segment.
+where the averaged kernels $\bar{K}$ are fixed by the light travel times of the segment (see Eq. (19) in [Noisy Pipelines I](https://arxiv.org/abs/2610.28726)). The light travel times are read from the processed file via [MojitoProcessor](https://github.com/OllieBurke/MojitoProcessor).
 
 ## Stages
 
@@ -21,7 +21,8 @@ where the kernels $K$ are fixed by the light travel times of the segment.
    band anchors each spline; beyond them the PSDs follow the parametric shape.
 3. **Data model.** The instrument covariance is passed through the same
    conditioning as the data: the filter and decimation response, then the
-   taper convolution (both below).
+   taper convolution (both below). The filtering, decimation and windowing properties are read
+   from the processed file.
 4. **Prior.** Uniform in each knot value, `prior.width_dex` wide and centred
    on its starting value.
 5. **Null mask** (optional): bins around the TDI nulls are left out of the
@@ -34,10 +35,12 @@ where the kernels $K$ are fixed by the light travel times of the segment.
 
 ## Windowed (taper-convolved) covariance
 
+See Sec III. C of [Noisy Pipelines I](https://arxiv.org/abs/2610.28726).
+
 The processed segments are tapered (Tukey, α = 0.025 by default) before the FFT.
 The exact variance of each frequency bin of tapered data is the circular
 convolution of the model covariance with the squared spectral window
-(Burke et al., "Zurückbleiben bitte", Eq. 91), applied entry-wise to the
+(Burke et al., "[Mind the second gap](https://arxiv.org/abs/2609.31550)", Eq. 91), applied entry-wise to the
 3×3 XYZ cross-spectral matrix. This is what the likelihood uses when
 
 ```yaml
@@ -56,7 +59,8 @@ the covariance — the TDI transfer nulls and the steep low-frequency band edge,
 located at set-up from the exact convolution of the seed model — and scales
 the covariance by `mean(w²)` elsewhere, where the two agree to better than
 `patch_tol`. The pipeline logs the patches and the maximum deviation from the
-exact convolution at the seed.
+exact convolution at the seed. This is for computational efficiency. If gaps are 
+placed in the data, and the gaps are frequent, we suggest setting `method: exact`. 
 
 The null mask is built from the untapered covariance in both modes. The
 covariance returned by `get_XYZ_inst_cov` (the model from `model_from_result`)
@@ -67,6 +71,8 @@ by `mean(w²)` (≈ 1.6 % for α = 0.025) than fits made without the window,
 which absorbed the taper's power loss into the spectrum.
 
 ## Geometry drift and the null mask
+
+See Sec III. B of [Noisy Pipelines I](https://arxiv.org/abs/2610.28726).
 
 The arm lengths change by a few 1e-4 over a 7-day segment, which moves the
 TDI transfer nulls by tens of frequency bins. A geometry frozen at the segment
@@ -91,6 +97,8 @@ threshold-dependent step. The mask remains essential for the untapered
 covariance or a geometry frozen at the segment start.
 
 ## Filter and decimation response
+
+See Eq.(21) and Eq.(22) of [Noisy Pipelines I](https://arxiv.org/abs/2610.28726).
 
 MojitoProcessor high-passes (or band-passes) the record with a zero-phase
 Butterworth filter and, optionally, decimates it with a Kaiser-windowed FIR

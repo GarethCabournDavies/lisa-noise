@@ -1,10 +1,8 @@
 # lisa-noise
 
-`lisa-noise` estimates the instrument noise of the Laser Interferometer Space
-Antenna (LISA) from TDI XYZ data. It takes the processed file written by
-[MojitoProcessor](https://github.com/OllieBurke/MojitoProcessor) and a YAML
-configuration, fits the noise of every segment, and writes a file from which
-the XYZ noise covariance can be rebuilt on any frequency grid.
+`lisa-noise` is a Python package that estimates the instrumental noise process of the Laser Interferometer Space Antenna (LISA) from Michelson-like TDI observables $\{X,Y,Z\}$. The python package is described in the manuscript [Noisy Pipelines I](https://arxiv.org/abs/2610.28726). By design, it receives a processed data file written by [MojitoProcessor](https://github.com/OllieBurke/MojitoProcessor) and a YAML configuration. MojitoProcessor will segment the data
+into chunks and, assuming local stationarity, `lisa-noise` uses a frequency domain approach to fit the noise process of each individual segment. The output file is written as a HDF5
+file as dictionary of segments results, for which the XYZ noise covariance can be rebuilt on any frequency grid. The output file can be read into another analysis, or used to fit the noise together with other parameters in a likelihood.
 
 ```
 processed file ─┐
@@ -45,4 +43,5 @@ pipeline
 config
 results
 contributing
+citation
 ```
