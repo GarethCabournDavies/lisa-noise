@@ -28,6 +28,14 @@ to fit the noise together with other parameters.
 
 ## Installation
 
+### Pip
+
+```bash
+pip install lisa-noise
+```
+
+### Dev
+
 `lisa-noise` needs Python 3.12 or later and
 [uv](https://docs.astral.sh/uv/).
 
