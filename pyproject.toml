@@ -4,10 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lisa-noise"
-version = "0.0.2"
+version = "0.0.3"
 authors = [
-	{ name = "Charlie Hoy", email = "charlie.hoy@ligo.org" },
+	{ name = "Joe Bayley", email = "joseph.bayley@glasgow.ac.uk" },
 	{ name = "Ollie Burke", email = "ollie.burke@glasgow.ac.uk" },
+	{ name = "Charlie Hoy", email = "charlie.hoy@ligo.org" },
+]
+maintainers = [
 	{ name = "Joe Bayley", email = "joseph.bayley@glasgow.ac.uk" },
 ]
 description = "Python package to estimate the noise properties of the Laser Interferometer Space Antenna observatory"
