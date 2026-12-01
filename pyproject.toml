@@ -12,9 +12,8 @@ authors = [
 ]
 description = "Python package to estimate the noise properties of the Laser Interferometer Space Antenna observatory"
 readme = "README.md"
-license = { text = "apache" }
+license = "Apache-2.0"
 classifiers = [
-	"License :: OSI Approved :: Apache Software License",
 	"Natural Language :: English",
 	"Programming Language :: Python",
 	"Programming Language :: Python :: 3",
@@ -33,13 +32,12 @@ dependencies = [
 	"omegaconf>=2.3.0",
 	"corner>=2.2.3",
 	"pycondor>=0.6.1",
+	"segwo>=1.2.0",
+	"pytdi",
+	"jax>=0.10.0",
 ]
 
 [project.optional-dependencies]
-modelled = [
-	"segwo>=1.2.0",
-	"jax>=0.10.0",
-]
 extras = [
         "bilby",
         "pycbc"
@@ -51,15 +49,10 @@ docs = [
         "myst-parser",
         "sphinx-autoapi",
 ]
-lint = [
-	"ruff",
-]
 dev = [
 	"pre-commit",
 	"pytest",
 	"pytest-cov",
-	"jax",
-	"segwo>=1.2.0",
 ]
 
 [project.scripts]
@@ -68,6 +61,7 @@ lisa-noise-verify = "lisa_noise.cli.verify:main"
 
 [project.urls]
 "Homepage" = "https://github.com/uk-lisa-gs/lisa-noise"
+"Documentation" = "https://uk-lisa-gs.github.io/lisa-noise/"
 "Issue Tracker" = "https://github.com/uk-lisa-gs/lisa-noise/issues"
 "Source Code" = "https://github.com/uk-lisa-gs/lisa-noise.git"
 

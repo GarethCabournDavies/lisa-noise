@@ -17,7 +17,7 @@ cut into segments and tapered. It fits the noise of each segment in the
 frequency domain and writes one HDF5 file from which the 3×3 XYZ noise
 covariance can be rebuilt on any frequency grid.
 
-![Data flow of the modelled lisa-noise pipeline](docs/pipeline.svg)
+![Data flow of the modelled lisa-noise pipeline](https://raw.githubusercontent.com/uk-lisa-gs/lisa-noise/main/docs/pipeline.svg)
 
 The documentation shows how to
 [fit the noise](https://uk-lisa-gs.github.io/lisa-noise/fitting.html),
@@ -44,7 +44,7 @@ git clone https://github.com/uk-lisa-gs/lisa-noise.git
 cd lisa-noise
 uv venv
 source .venv/bin/activate
-uv pip install ".[modelled]"
+uv pip install .
 ```
 
 See the
