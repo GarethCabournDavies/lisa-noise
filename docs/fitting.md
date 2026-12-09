@@ -52,6 +52,19 @@ lisa-noise-pipe submit --config conf.yaml --scheduler condor --submit
 Without `--submit` the files are only written, to `<output_directory>/submit/`.
 Job resources are set in the `condor` section of the configuration.
 
+On a Slurm cluster, the segments run as one array job (one task per segment)
+and `collect` runs once every task has succeeded:
+
+```bash
+lisa-noise-pipe submit --config conf.yaml --scheduler slurm --submit
+```
+
+This writes `run.sbatch`, `collect.sbatch` and `submit.sh` to
+`<output_directory>/submit/`; without `--submit`, run `submit.sh` to submit
+them. Job resources are set in the `slurm` section of the configuration. If
+some tasks fail, `collect` does not run; resubmitting with the same command
+refits only the segments whose `segment_N.h5` is missing.
+
 `--log-level {DEBUG,INFO,WARNING,ERROR}` goes before the subcommand.
 
 ## 4. Collect

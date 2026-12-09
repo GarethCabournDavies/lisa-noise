@@ -40,3 +40,7 @@ slurm:
   request_cpus: 1
   accounting_tag: ""   # optional Slurm account, passed as --account
   environment_path: "" # optional path to /path/to/project or /path/to/project/.venv used to set executable
+  partition: ""        # optional partition, passed as --partition
+  time: ""             # optional time limit per job, e.g. "02:00:00", passed as --time
+  max_concurrent: 0    # optional cap on segment jobs running at once (array "%N"); 0 = no cap
+  extra_args: []       # further sbatch options for every job, e.g. ["--gres=gpu:1"]

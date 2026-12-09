@@ -55,6 +55,19 @@ Relative paths are taken relative to the configuration file.
 | `accounting_tag` | `""` | HTCondor accounting group. |
 | `environment_path` | `""` | Project directory (or its `.venv`) whose `lisa-noise-pipe` the jobs run; empty uses the one on `PATH`. |
 
+## `slurm`
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `request_memory` | `"4 GB"` | Memory per job, converted to `--mem`. |
+| `request_cpus` | `1` | CPUs per job (`--cpus-per-task`). |
+| `accounting_tag` | `""` | Slurm account (`--account`). |
+| `environment_path` | `""` | Project directory (or its `.venv`) whose `lisa-noise-pipe` the jobs run; empty uses the one on `PATH`. |
+| `partition` | `""` | Partition (`--partition`). |
+| `time` | `""` | Time limit per job (`--time`), e.g. `"02:00:00"`. |
+| `max_concurrent` | `0` | Most segment tasks running at once (array `%N`); `0` sets no cap. |
+| `extra_args` | `[]` | Further `sbatch` options for every job, e.g. `["--gres=gpu:1"]`. |
+
 ## `modelled`
 
 The stages these options control are described in [](pipeline.md).

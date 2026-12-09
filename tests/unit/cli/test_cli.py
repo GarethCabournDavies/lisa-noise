@@ -13,7 +13,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 from omegaconf import OmegaConf
 
-
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
 
@@ -225,6 +224,7 @@ class TestBuildCondor:
 
     def test_no_submit_does_not_call_condor(self, cfg_path):
         import pycondor
+
         from lisa_noise.cli.schedulers import build_condor
         from lisa_noise.config import load_config
 
@@ -235,6 +235,7 @@ class TestBuildCondor:
 
     def test_submit_calls_submit_dag(self, cfg_path):
         import pycondor
+
         from lisa_noise.cli.schedulers import build_condor
         from lisa_noise.config import load_config
 
@@ -249,6 +250,7 @@ class TestBuildCondor:
 
     def test_submit_dag_failure_exits(self, cfg_path):
         import pycondor
+
         from lisa_noise.cli.schedulers import build_condor
         from lisa_noise.config import load_config
 
@@ -357,6 +359,7 @@ class TestCmdSubmit:
 
     def test_submit_flag_propagated_to_condor(self, cfg_path):
         import pycondor
+
         from lisa_noise.cli.lisa_noise_pipe import cmd_submit
 
         args = argparse.Namespace(config=cfg_path, scheduler="condor", submit=True)
@@ -490,3 +493,149 @@ def test_relative_paths_resolve_against_the_config_file(tmp_path, monkeypatch):
     general = load_config("conf/c.yaml")["general"]
     assert general["input_file"] == str(tmp_path.resolve() / "data" / "in.h5")
     assert general["output_directory"] == str(conf.resolve() / "out")
+
+
+# ── build_slurm ───────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def slurm_cfg(cfg_path):
+    from lisa_noise.config import load_config
+
+    cfg = load_config(cfg_path)
+    cfg["slurm"].update(
+        request_memory="3 GB",
+        request_cpus=2,
+        accounting_tag="lisa",
+        partition="gpu.q",
+        time="01:00:00",
+        max_concurrent=10,
+        extra_args=["--gres=gpu:1"],
+    )
+    return cfg
+
+
+class TestSlurmMemory:
+    @pytest.mark.parametrize(
+        "memory, expected",
+        [
+            ("4 GB", "4G"),
+            ("4GB", "4G"),
+            ("4G", "4G"),
+            ("1.5 GB", "1536M"),
+            ("4096", "4096M"),
+            ("500 MiB", "500M"),
+            ("2 TB", "2T"),
+        ],
+    )
+    def test_conversion(self, memory, expected):
+        from lisa_noise.cli.schedulers import slurm_memory
+
+        assert slurm_memory(memory) == expected
+
+    def test_rejects_unknown_form(self):
+        from lisa_noise.cli.schedulers import slurm_memory
+
+        with pytest.raises(ValueError):
+            slurm_memory("lots")
+
+
+class TestBuildSlurm:
+    def _submit_dir(self, cfg):
+        return Path(cfg["general"]["output_directory"]) / "submit"
+
+    def test_writes_scripts(self, cfg_path, slurm_cfg):
+        from lisa_noise.cli.schedulers import build_slurm
+
+        build_slurm(slurm_cfg, cfg_path, n_segments=3, submit=False)
+        submit_dir = self._submit_dir(slurm_cfg)
+        for name in ("run.sbatch", "collect.sbatch", "submit.sh"):
+            assert (submit_dir / name).exists()
+
+    def test_array_covers_segments_with_cap(self, cfg_path, slurm_cfg):
+        from lisa_noise.cli.schedulers import build_slurm
+
+        build_slurm(slurm_cfg, cfg_path, n_segments=5, submit=False)
+        run = (self._submit_dir(slurm_cfg) / "run.sbatch").read_text()
+        assert "#SBATCH --array=0-4%10" in run
+        assert '--segment "$SLURM_ARRAY_TASK_ID"' in run
+
+    def test_no_cap_by_default(self, cfg_path):
+        from lisa_noise.cli.schedulers import build_slurm
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        build_slurm(cfg, cfg_path, n_segments=2, submit=False)
+        run = (self._submit_dir(cfg) / "run.sbatch").read_text()
+        assert "#SBATCH --array=0-1\n" in run
+        assert "--partition" not in run and "--account" not in run
+
+    def test_resources_from_slurm_section(self, cfg_path, slurm_cfg):
+        from lisa_noise.cli.schedulers import build_slurm
+
+        build_slurm(slurm_cfg, cfg_path, n_segments=2, submit=False)
+        for name in ("run.sbatch", "collect.sbatch"):
+            text = (self._submit_dir(slurm_cfg) / name).read_text()
+            for line in (
+                "--cpus-per-task=2",
+                "--mem=3G",
+                "--account=lisa",
+                "--partition=gpu.q",
+                "--time=01:00:00",
+                "#SBATCH --gres=gpu:1",
+            ):
+                assert line in text, (name, line)
+
+    def test_ignores_condor_section(self, cfg_path):
+        from lisa_noise.cli.schedulers import build_slurm
+        from lisa_noise.config import load_config
+
+        cfg = load_config(cfg_path)
+        build_slurm(cfg, cfg_path, n_segments=2, submit=False)
+        run = (self._submit_dir(cfg) / "run.sbatch").read_text()
+        assert "group.test.lisa_noise" not in run
+
+    def test_collect_depends_on_array(self, cfg_path, slurm_cfg):
+        from lisa_noise.cli.schedulers import build_slurm
+
+        build_slurm(slurm_cfg, cfg_path, n_segments=2, submit=False)
+        submit = (self._submit_dir(slurm_cfg) / "submit.sh").read_text()
+        assert "--dependency=afterok:$run_id" in submit
+        collect = (self._submit_dir(slurm_cfg) / "collect.sbatch").read_text()
+        assert "collect --config" in collect
+
+    def test_submit_runs_with_fake_sbatch(
+        self, cfg_path, slurm_cfg, tmp_path, monkeypatch
+    ):
+        import os
+
+        from lisa_noise.cli.schedulers import build_slurm
+
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        calls = tmp_path / "calls"
+        fake = bin_dir / "sbatch"
+        fake.write_text(
+            f'#!/bin/bash\necho "$@" >> {calls}\necho "$(wc -l < {calls} | tr -d \' \');cluster"\n'
+        )
+        fake.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+        build_slurm(slurm_cfg, cfg_path, n_segments=2, submit=True)
+        lines = calls.read_text().splitlines()
+        assert lines[0].endswith("run.sbatch")
+        assert lines[1].startswith("--parsable --dependency=afterok:1 ")
+        assert lines[1].endswith("collect.sbatch")
+
+    def test_submit_failure_exits(self, cfg_path, slurm_cfg, tmp_path, monkeypatch):
+        import os
+
+        from lisa_noise.cli.schedulers import build_slurm
+
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "sbatch").write_text("#!/bin/bash\nexit 1\n")
+        (bin_dir / "sbatch").chmod(0o755)
+        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+        with pytest.raises(SystemExit):
+            build_slurm(slurm_cfg, cfg_path, n_segments=2, submit=True)
