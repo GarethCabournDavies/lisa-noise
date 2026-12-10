@@ -61,6 +61,8 @@ dev = [
 [project.scripts]
 lisa-noise-pipe = "lisa_noise.cli.lisa_noise_pipe:main"
 lisa-noise-verify = "lisa_noise.cli.verify:main"
+lisa-noise-plot-round = "lisa_noise.cli.plot:main_round"
+lisa-noise-plot-final = "lisa_noise.cli.plot:main_final"
 
 [project.urls]
 "Homepage" = "https://github.com/uk-lisa-gs/lisa-noise"
