@@ -7,8 +7,8 @@
 * ``cross_terms.png``: the coherence |C_ij| / sqrt(C_ii C_jj) of the AE, AT
   and ET pairs of every segment's model covariance; zero where the AET
   rotation diagonalises the XYZ model;
-* ``verify_segment_N.png``: for each segment with a single-segment result and
-  processed data in ``--work-dir`` (``fits/segment_N.h5`` and
+* ``verify_segment_NNNN.png`` (index zero-padded to four digits): for each
+  segment with a single-segment result and processed data in ``--work-dir`` (``fits/segment_N.h5`` and
   ``processed_segments.h5``), the ``lisa-noise-verify`` figure.
 
 ``lisa-noise-plot-final`` plots several combined results given in order (for
@@ -127,13 +127,15 @@ def plot_round(noise_file: Path, output_dir: Path, work_dir: Path | None) -> lis
         return written
     from lisa_noise.diagnostics.verify import plot_verification, verify_segment
 
-    for fit in sorted((work_dir / "fits").glob("segment_*.h5")):
+    fits = (work_dir / "fits").glob("segment_*.h5")
+    for fit in sorted(fits, key=lambda path: int(path.stem.split("_")[-1])):
         try:
             fig = plot_verification(verify_segment(str(fit), str(processed)))
         except Exception as exc:
             logger.warning("%s: verification failed (%s)", fit.name, exc)
             continue
-        path = output_dir / f"verify_{fit.stem}.png"
+        # Zero-padded, so the files list in segment order.
+        path = output_dir / f"verify_segment_{int(fit.stem.split('_')[-1]):04d}.png"
         fig.savefig(path, dpi=100, bbox_inches="tight")
         plt.close(fig)
         written.append(path)
