@@ -4,6 +4,9 @@
 
 * ``psds.png``: the A, E and T model PSDs of every segment, coloured by the
   segment's start time, over the science band of each segment;
+* ``cross_terms.png``: the coherence |C_ij| / sqrt(C_ii C_jj) of the AE, AT
+  and ET pairs of every segment's model covariance; zero where the AET
+  rotation diagonalises the XYZ model;
 * ``verify_segment_N.png``: for each segment with a single-segment result and
   processed data in ``--work-dir`` (``fits/segment_N.h5`` and
   ``processed_segments.h5``), the ``lisa-noise-verify`` figure.
@@ -46,16 +49,31 @@ def read_segments(path: str | Path) -> list:
     return sorted(results, key=lambda r: r.geometry["t0"])
 
 
-def aet_psds(result, frequency: np.ndarray) -> np.ndarray | None:
-    """Model A, E and T PSDs (3, Nf) of a modelled result; None otherwise."""
+def aet_cov(result, frequency: np.ndarray) -> np.ndarray | None:
+    """Model AET covariance (Nf, 3, 3) of a modelled result; None otherwise."""
     if result.model_name != "modelled":
         logger.warning("Segment %s: no PSD for model %r", result.segment_idx, result.model_name)
         return None
     from lisa_noise.modelled.from_result import mle_params, model_from_result
 
     cov = model_from_result(result, frequency)(frequency, mle_params(result))
-    cov = np.einsum("ij,fjk,lk->fil", XYZ_TO_AET, cov, XYZ_TO_AET)
-    return np.real(np.einsum("fii->if", cov))
+    return np.einsum("ij,fjk,lk->fil", XYZ_TO_AET, cov, XYZ_TO_AET)
+
+
+def aet_psds(result, frequency: np.ndarray) -> np.ndarray | None:
+    """Model A, E and T PSDs (3, Nf) of a modelled result; None otherwise."""
+    cov = aet_cov(result, frequency)
+    return None if cov is None else np.real(np.einsum("fii->if", cov))
+
+
+# Channel pairs of the AET cross terms.
+PAIRS = ((0, 1), (0, 2), (1, 2))
+
+
+def aet_coherence(cov: np.ndarray) -> np.ndarray:
+    """|C_ij| / sqrt(C_ii C_jj) (3, Nf) for the AE, AT and ET pairs."""
+    diag = np.real(np.einsum("fii->fi", cov))
+    return np.array([np.abs(cov[:, i, j]) / np.sqrt(diag[:, i] * diag[:, j]) for i, j in PAIRS])
 
 
 def _channel_axes(title: str):
@@ -78,20 +96,30 @@ def plot_round(noise_file: Path, output_dir: Path, work_dir: Path | None) -> lis
     segments = read_segments(noise_file)
     t0s = np.array([r.geometry["t0"] for r in segments])
     norm = colors.Normalize(t0s.min(), t0s.max() if t0s.max() > t0s.min() else t0s.min() + 1)
-    fig, axes = _channel_axes(f"{noise_file.name}: {len(segments)} segments")
+    title = f"{noise_file.name}: {len(segments)} segments"
+    fig, axes = _channel_axes(title)
+    cfig, caxes = _channel_axes(f"{title}: AET cross-term coherence")
     for result, t0 in zip(segments, t0s):
         lo, hi = result.science_band
         band = (FREQUENCIES >= lo) & (FREQUENCIES <= hi)
-        psds = aet_psds(result, FREQUENCIES[band])
-        if psds is None:
+        cov = aet_cov(result, FREQUENCIES[band])
+        if cov is None:
             continue
-        for ax, psd in zip(axes, psds):
-            ax.loglog(FREQUENCIES[band], psd, lw=0.7, color=cm.viridis(norm(t0)))
+        color = cm.viridis(norm(t0))
+        for ax, psd in zip(axes, np.real(np.einsum("fii->if", cov))):
+            ax.loglog(FREQUENCIES[band], psd, lw=0.7, color=color)
+        for ax, coh in zip(caxes, aet_coherence(cov)):
+            ax.loglog(FREQUENCIES[band], coh, lw=0.7, color=color)
     axes[0].set_ylabel("PSD [1/Hz]")
-    fig.colorbar(cm.ScalarMappable(norm=norm, cmap="viridis"), ax=axes, label="segment t0 [s]")
-    written = [output_dir / "psds.png"]
-    fig.savefig(written[0], dpi=110, bbox_inches="tight")
-    plt.close(fig)
+    caxes[0].set_ylabel("|C_ij| / sqrt(C_ii C_jj)")
+    for ax, (i, j) in zip(caxes, PAIRS):
+        ax.set_title(CHANNELS[i] + CHANNELS[j])
+    written = []
+    for name, f in (("psds", fig), ("cross_terms", cfig)):
+        f.colorbar(cm.ScalarMappable(norm=norm, cmap="viridis"), ax=f.axes, label="segment t0 [s]")
+        written.append(output_dir / f"{name}.png")
+        f.savefig(written[-1], dpi=110, bbox_inches="tight")
+        plt.close(f)
 
     processed = work_dir / "processed_segments.h5" if work_dir else None
     if processed is None or not processed.is_file():
