@@ -40,6 +40,7 @@ def test_round_and_final_plots(tmp_path):
     assert main_round(["--noise-file", str(first), "--data", "residual.hdf",
                        "--output-dir", str(tmp_path / "round")]) == 0
     assert (tmp_path / "round" / "psds.png").stat().st_size > 0
+    assert (tmp_path / "round" / "cross_terms.png").stat().st_size > 0
     assert main_final(["--noise-file", str(first), "--noise-file", str(second),
                        "--output-dir", str(tmp_path / "final")]) == 0
     for name in ("psds.png", "ratio.png"):
